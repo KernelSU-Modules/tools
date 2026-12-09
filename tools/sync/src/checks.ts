@@ -7,7 +7,8 @@ export const CHECK_NAME = 'KernelSU Modules';
 export const DOCS_BASE = 'https://developers.kernelsu.org/docs/checks';
 export const SYNC_ACTION = { label: 'Sync now', identifier: 'sync', description: 'Re-run sync' } as const;
 
-export type Conclusion = 'success' | 'failure';
+/** neutral: informational, shown grey on the commit (ignored prereleases). */
+export type Conclusion = 'success' | 'failure' | 'neutral';
 
 export interface CheckSpec {
   headSha: string;

@@ -62,9 +62,13 @@ anything that would fail, so you don't burn a version number.
   survives deleted releases and transfers to another repository.
 - A release with exactly that highest versionCode, on the same channel (stable/prerelease) as the
   locked release that has it, is "the same version" and ignored (the Check Run is still a success).
-- Everything else is rejected with [`version-not-newer`](checks.md#version-not-newer) — including
-  re-using the versionCode of a deleted release, and publishing a final release with the same
-  versionCode as an accepted prerelease.
+- Any other **release** is rejected with [`version-not-newer`](checks.md#version-not-newer) —
+  including re-using the versionCode of a deleted release, and publishing a final release with the
+  same versionCode as an accepted prerelease.
+- Any other **prerelease** is only ignored: it is not listed, and its Check Run is `neutral` (a
+  grey mark on the commit, not a failure) with a `version-not-newer` warning. This lets CI publish
+  canary / nightly prereleases that keep the last versionCode. Bump the versionCode for prereleases
+  that users should be offered as an update.
 - The **stable** version is the valid non-prerelease release with the highest `versionCode`. If you
   delete the stable release or mark it as a prerelease, KernelSU Modules **falls back to the newest
   older release** it still keeps (health note `stable-fallback`); only when none is left is the module

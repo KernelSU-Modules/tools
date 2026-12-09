@@ -51,6 +51,12 @@ export const SeenRelease = z
      * the binding) are recorded without download or Check Run. Always with ok: false.
      */
     skipped: z.literal(true).optional(),
+    /**
+     * Prerelease ignored by the version rules (versionCode not above the high-water mark, e.g. CI canary builds that
+     * keep the last versionCode): not accepted and not listed, but not a failure. Always with ok: false and
+     * code: version-not-newer.
+     */
+    ignored: z.literal(true).optional(),
     checkedAt: IsoDateTime,
   })
   .strict();

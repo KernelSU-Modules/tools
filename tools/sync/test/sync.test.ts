@@ -347,6 +347,44 @@ describe('sync: release rejections', () => {
     expect(gh.checkRuns.find((c) => c.external_id === `release:${older.id}`)!.output.summary).toContain('#version-not-newer');
   });
 
+  it('ignores prereleases that are not newer (neutral check, not listed) — issue #4', async () => {
+    const gh = new FakeGitHub();
+    const { repo, commit } = setupRepo(gh, 'demo.mod');
+    gh.addRelease(repo, { tag: 'v5', zip: moduleZip('demo.mod', 5), commit });
+    const dir = await makeDataDir([record('demo.mod', repo)]);
+    await run(gh, dir);
+
+    const canary = gh.addRelease(repo, { tag: 'v5-canary', zip: moduleZip('demo.mod', 5, 'canary'), commit, prerelease: true });
+    const older = gh.addRelease(repo, { tag: 'v4-canary', zip: moduleZip('demo.mod', 4), commit, prerelease: true });
+    const { report } = await run(gh, dir, {}, later(60_000));
+    let m = (await readLock(dir)).modules['demo.mod']!;
+    expect(report.modules[0]!.releases.map((r) => [r.tag, r.result])).toEqual([
+      ['v5-canary', 'ignored'],
+      ['v4-canary', 'ignored'],
+    ]);
+    for (const r of [canary, older]) {
+      expect(m.seen[String(r.id)]).toMatchObject({ ok: false, ignored: true, code: 'version-not-newer' });
+      const check = gh.checkRuns.find((c) => c.external_id === `release:${r.id}`)!;
+      expect(check.conclusion).toBe('neutral');
+      expect(check.output.summary).toContain('### Warnings');
+    }
+    expect([m.stable!.tag, m.prerelease, m.releases.map((r) => r.tag), m.maxVersionCode]).toEqual(['v5', null, ['v5'], 5]);
+    expect(m.health.status).toBe('ok');
+
+    // Sync now re-reports the newest (ignored) release as neutral, not as a failure.
+    await run(gh, dir, { module: 'demo.mod' }, later(90_000));
+    const re = gh.checkRuns.filter((c) => c.external_id === `release:${older.id}`).at(-1)!;
+    expect([re.conclusion, re.output.title]).toEqual(['neutral', 'Prerelease ignored']);
+
+    // A final release with a not-newer versionCode is still an error.
+    const stale = gh.addRelease(repo, { tag: 'v4b', zip: moduleZip('demo.mod', 4, 'b'), commit });
+    await run(gh, dir, {}, later(120_000));
+    m = (await readLock(dir)).modules['demo.mod']!;
+    expect(m.seen[String(stale.id)]).toMatchObject({ ok: false, code: 'version-not-newer' });
+    expect(m.seen[String(stale.id)]!.ignored).toBeUndefined();
+    expect(gh.checkRuns.find((c) => c.external_id === `release:${stale.id}`)!.conclusion).toBe('failure');
+  });
+
   it('rejects a module.prop id mismatch and a release with two zips', async () => {
     const gh = new FakeGitHub();
     const { repo, commit } = setupRepo(gh, 'demo.mod');

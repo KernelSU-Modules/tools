@@ -488,17 +488,20 @@ async function reemitNewestRelease(
   try {
     const head = lockedRel?.tagCommit ?? (await resolveTagCommit(gh, fullName, newest.tag_name));
     if (!head) return;
-    const failed = !seen.ok && !seen.skipped;
-    const issues: Issue[] = failed && seen.code ? [{ code: seen.code, severity: 'error', message: seen.message ?? 'Rejected.' }] : [];
+    const failed = !seen.ok && !seen.skipped && !seen.ignored;
+    const issues: Issue[] =
+      (failed || seen.ignored) && seen.code ? [{ code: seen.code, severity: failed ? 'error' : 'warning', message: seen.message ?? 'Rejected.' }] : [];
     const spec: CheckSpec = {
       headSha: head,
       externalId: `release:${newest.id}`,
-      conclusion: failed ? 'failure' : 'success',
+      conclusion: failed ? 'failure' : seen.ignored ? 'neutral' : 'success',
       title: lockedRel
         ? `${lockedRel.version} (${lockedRel.versionCode}) ${lock.stable?.releaseId === newest.id ? 'is the stable version' : 'accepted'}`
         : seen.skipped
           ? 'Release not examined'
-          : failed
+          : seen.ignored
+            ? 'Prerelease ignored'
+            : failed
             ? `Release rejected: ${seen.code ?? 'error'}`
             : 'Release checked',
       lines: [

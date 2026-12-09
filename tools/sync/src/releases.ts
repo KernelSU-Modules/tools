@@ -24,7 +24,7 @@ export const SEEN_CAP = 200;
 export interface ReleaseOutcome {
   releaseId: number;
   tag: string;
-  result: 'accepted' | 'same' | 'rejected' | 'retry';
+  result: 'accepted' | 'same' | 'ignored' | 'rejected' | 'retry';
   versionCode?: number;
   issues: Issue[];
   check?: 'created' | 'exists' | 'failed' | 'skipped';
@@ -158,7 +158,8 @@ export type VersionDecision = { kind: 'newer' } | { kind: 'same'; ref: LockedRel
 /**
  * versionCode rules against the module's high-water mark: strictly greater -> new version; equal to the highest
  * accepted versionCode of a still-locked release on the same channel -> same version (ignored); anything else
- * (lower, reused after deletion, final release re-using a prerelease's versionCode) -> version-not-newer.
+ * (lower, reused after deletion, final release re-using a prerelease's versionCode) -> version-not-newer (an error for
+ * releases; prereleases are only ignored, with a neutral Check Run).
  */
 export function versionDecision(versionCode: number, prerelease: boolean, max: number | null, locked: LockedRelease[]): VersionDecision {
   if (max === null || versionCode > max) return { kind: 'newer' };
@@ -194,9 +195,14 @@ export async function processReleases(i: ReleaseStageInput): Promise<ReleaseStag
     const log = i.log.child({ releaseId: rel.id, tag: rel.tag_name });
     const out: ReleaseOutcome = { releaseId: rel.id, tag: rel.tag_name, result: 'rejected', issues: [] };
     outcomes.push(out);
-    const markSeen = (ok: boolean, issue?: Issue) => {
+    const markSeen = (ok: boolean, issue?: Issue, ignored?: true) => {
       if (restore && !ok) return; // keep the original (accepted) record
-      seen[String(rel.id)] = { ok, ...(issue ? { code: issue.code, message: issue.message.slice(0, 500) } : {}), checkedAt: i.now.toISOString() };
+      seen[String(rel.id)] = {
+        ok,
+        ...(issue ? { code: issue.code, message: issue.message.slice(0, 500) } : {}),
+        ...(ignored ? { ignored } : {}),
+        checkedAt: i.now.toISOString(),
+      };
     };
 
     let tagCommit: string | null;
@@ -290,6 +296,15 @@ export async function processReleases(i: ReleaseStageInput): Promise<ReleaseStag
         conclusion = 'success';
         checkTitle = `${label} is valid`;
         lines.push(`**${validated.version}** (versionCode ${validated.versionCode}) passed all checks. It is used for the pending request.`, `Asset \`${asset.name}\`, sha256 \`${sha256}\`.`);
+      } else if (d.kind === 'older' && !restore && rel.prerelease) {
+        // CI canary / nightly prereleases often keep the last versionCode: not listed, but not a failure either.
+        out.issues.push({ code: 'version-not-newer', severity: 'warning', message: d.message });
+        out.result = 'ignored';
+        conclusion = 'neutral';
+        checkTitle = `Prerelease ${label} ignored`;
+        lines.push(
+          `Prerelease **${validated.version}** (versionCode ${validated.versionCode}) was ignored: its versionCode is not above the highest accepted one, so it is not listed. Bump versionCode if users should get it as an update.`,
+        );
       } else if (d.kind === 'older' && !restore) {
         out.issues.push(err('version-not-newer', d.message));
       } else if (d.kind === 'same') {
@@ -338,7 +353,8 @@ export async function processReleases(i: ReleaseStageInput): Promise<ReleaseStag
           ? 'This previously accepted release failed re-validation and was **not** restored; its earlier result is kept.'
           : 'This release was **not** accepted. Immutable releases cannot be changed; publish a new release with a higher versionCode after fixing the problem.',
       );
-    } else markSeen(true);
+    } else if (out.result === 'ignored') markSeen(false, out.issues.find((x) => x.code === 'version-not-newer'), true);
+    else markSeen(true);
     log.log(out.result === 'rejected' ? 'warn' : 'info', `release ${out.result}`, { versionCode: out.versionCode, code: firstError?.code });
 
     if (!i.checks) {

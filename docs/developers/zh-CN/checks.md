@@ -293,12 +293,14 @@ KernelSU Modules **仅**通过名为 **"KernelSU Modules"** 的 GitHub **Check R
 
 ### version-not-newer
 
-**原因**：该 release 的 `versionCode` 不大于 KernelSU Modules 曾为该模块 ID 接受过的最高 `versionCode`（稳定版或预发布）。这个最高值永不下降：删除 release 或转移到另一个仓库后依然保留。与锁定 release 渠道相同（稳定版 / 预发布）且恰好等于该最高 versionCode 的 release 被视为同一版本，会被静默忽略；其他情况都会被拒绝，包括：
+**原因**：该 release 的 `versionCode` 不大于 KernelSU Modules 曾为该模块 ID 接受过的最高 `versionCode`（稳定版或预发布）。这个最高值永不下降：删除 release 或转移到另一个仓库后依然保留。与锁定 release 渠道相同（稳定版 / 预发布）且恰好等于该最高 versionCode 的 release 被视为同一版本，会被静默忽略。其他情况下正式版会被拒绝（错误），包括：
 
 - 复用已删除 release 的 versionCode；
 - 发布与已接受的预发布 versionCode 相同的正式版。
 
-**修复**：发布新的 release，并在 `module.prop` 中使用更高的 `versionCode`。如果想不提升版本号就结束测试，请取消已接受预发布的 **pre-release** 勾选，它会被提升为稳定版。见 [versionCode 规则](releasing.md#versioncode-规则)。
+其他情况下的**预发布**只会被忽略：不会上架，Check Run 为 `neutral`，并以警告形式给出此代码——例如沿用上一个 versionCode 的 CI canary 构建。
+
+**修复**：发布新的 release，并在 `module.prop` 中使用更高的 `versionCode`（对被忽略的预发布，仅在希望用户收到更新时才需要）。如果想不提升版本号就结束测试，请取消已接受预发布的 **pre-release** 勾选，它会被提升为稳定版。见 [versionCode 规则](releasing.md#versioncode-规则)。
 
 ## ZIP 结构
 

@@ -523,6 +523,10 @@
                   "type": "boolean",
                   "const": true
                 },
+                "ignored": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "checkedAt": {
                   "type": "string",
                   "format": "date-time",

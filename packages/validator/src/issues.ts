@@ -208,8 +208,8 @@ export const ISSUE_DEFS = {
 
   /* ---------------- version rules ---------------- */
   'version-not-newer': {
-    summary: '(caller) The versionCode is lower than the currently published stable versionCode.',
-    fix: 'Publish a new release whose module.prop versionCode is greater than the published one.',
+    summary: '(caller) The versionCode is not above the highest versionCode ever accepted for this module (stable or prerelease). Releases are rejected; prereleases are only ignored (not listed).',
+    fix: 'Bump versionCode in module.prop above that value, or untick "pre-release" on an accepted prerelease to promote it.',
   },
 
   /* ---------------- ZIP structure ---------------- */

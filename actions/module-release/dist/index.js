@@ -7840,8 +7840,8 @@ var ISSUE_DEFS = {
   },
   /* ---------------- version rules ---------------- */
   "version-not-newer": {
-    summary: "(caller) The versionCode is lower than the currently published stable versionCode.",
-    fix: "Publish a new release whose module.prop versionCode is greater than the published one."
+    summary: "(caller) The versionCode is not above the highest versionCode ever accepted for this module (stable or prerelease). Releases are rejected; prereleases are only ignored (not listed).",
+    fix: 'Bump versionCode in module.prop above that value, or untick "pre-release" on an accepted prerelease to promote it.'
   },
   /* ---------------- ZIP structure ---------------- */
   "zip-too-large": {
@@ -27942,6 +27942,12 @@ var SeenRelease = external_exports.object({
    * the binding) are recorded without download or Check Run. Always with ok: false.
    */
   skipped: external_exports.literal(true).optional(),
+  /**
+   * Prerelease ignored by the version rules (versionCode not above the high-water mark, e.g. CI canary builds that
+   * keep the last versionCode): not accepted and not listed, but not a failure. Always with ok: false and
+   * code: version-not-newer.
+   */
+  ignored: external_exports.literal(true).optional(),
   checkedAt: IsoDateTime
 }).strict();
 var SyncHealth = external_exports.object({
