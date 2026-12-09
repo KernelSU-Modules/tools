@@ -1,5 +1,6 @@
 // Image type sniffing and SVG sanitizing. Copied images are typed by their bytes, never by
 // the remote Content-Type or file extension.
+import { lexer, parse, tokenize, tokenTypes } from 'css-tree';
 import { Parser } from 'htmlparser2';
 
 export type ImageExt = 'png' | 'jpg' | 'gif' | 'webp' | 'svg';
@@ -58,6 +59,7 @@ const SVG_INLINE_PAINT_ATTRS = new Set(
   ('fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin ' +
     'font-family font-size font-weight font-style text-anchor opacity color').split(' '),
 );
+const SVG_COLOR_FUNCTIONS = new Set(['rgb(', 'rgba(', 'hsl(', 'hsla(']);
 
 const SVG_ATTRS = new Set(
   (
@@ -123,17 +125,34 @@ function svgHref(attrs: Record<string, string>, prefixes: ReadonlySet<string>): 
   }
 }
 
-function inlinePaint(style: string | undefined): Map<string, string> | undefined {
+function inlinePaint(style: string | undefined): Map<string, { value: string; important: boolean }> | undefined {
+  // A style attribute contains declarations. Skip blocks before parsing untrusted CSS.
   if (!style || style.length > 65536) return;
-  const properties = new Map<string, string>();
-  for (const declaration of style.split(';')) {
-    const colon = declaration.indexOf(':');
-    if (colon < 0) continue;
-    const name = declaration.slice(0, colon).trim().toLowerCase();
-    const value = declaration.slice(colon + 1).trim();
-    if (!SVG_INLINE_PAINT_ATTRS.has(name) || !value || /[\\{}!]|\/\*/.test(value)) continue;
-    const safe = safeValue(name, value, false);
-    if (safe !== null) properties.set(name, safe);
+  if (style.includes('{')) {
+    let hasBlock = false;
+    tokenize(style, (type) => { if (type === tokenTypes.LeftCurlyBracket) hasBlock = true; });
+    if (hasBlock) return;
+  }
+  const declarations = parse(style, { context: 'declarationList', parseValue: false, parseAtrulePrelude: false });
+  if (declarations.type !== 'DeclarationList') return;
+  const properties = new Map<string, { value: string; important: boolean }>();
+  for (const declaration of declarations.children) {
+    if (declaration.type !== 'Declaration' || declaration.value.type !== 'Raw') continue;
+    const name = declaration.property.toLowerCase();
+    if (!SVG_INLINE_PAINT_ATTRS.has(name)) continue;
+    const important = declaration.important === true ||
+      (typeof declaration.important === 'string' && declaration.important.toLowerCase() === 'important');
+    if ((declaration.important && !important) || (!important && properties.get(name)?.important)) continue;
+    const value = declaration.value.value.trim();
+    if (!value || /\\|\/\*/.test(value) || safeValue(name, value, false) === null) continue;
+    let supported = true;
+    if (value.includes('(')) {
+      tokenize(value, (type, start, end) => {
+        if (type === tokenTypes.Url ||
+            (type === tokenTypes.Function && !SVG_COLOR_FUNCTIONS.has(value.slice(start, end).toLowerCase()))) supported = false;
+      });
+    }
+    if (supported && lexer.matchProperty(name, value).matched) properties.set(name, { value, important });
   }
   return properties;
 }
@@ -244,7 +263,7 @@ function sanitizeSvgMarkup(text: string, placement?: Record<string, string>): st
           s += ` ${SVG_CASE[a] ?? a}="${esc(v)}"`;
         }
         if (paint) {
-          for (const [key, value] of paint) {
+          for (const [key, { value }] of paint) {
             seen.add(key);
             s += ` ${key}="${esc(value)}"`;
           }

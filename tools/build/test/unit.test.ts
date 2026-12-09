@@ -285,11 +285,26 @@ describe('sanitizeSvg', () => {
       <a href="https://example.org/translations"><text fill="black"
         style="font-family:'Source Sans 3',sans-serif;font-size:11px;fill:#808080;text-anchor:end">Arabic</text>
         <rect width="20" style="fill:#cc3d20;fill-opacity:1;stroke:none;cursor:url(https://example.org/cursor)"/>
-        <rect fill="green" style="fill:url(https://example.org/paint)"/></a></svg>`);
+        <rect fill="green" style="fill:url(https://example.org/paint)"/>
+        <text fill="blue" style="font-family:'A;fill:red;(B){C}',sans-serif">Literal</text></a></svg>`);
     expect(out).toContain('<text font-family="&#39;Source Sans 3&#39;,sans-serif" font-size="11px" fill="#808080" text-anchor="end">Arabic</text>');
     expect(out).toContain('<rect width="20" fill="#cc3d20" fill-opacity="1" stroke="none"></rect>');
     expect(out).toContain('<rect fill="green"></rect>');
+    expect(out).toContain('<text fill="blue" font-family="&#39;A;fill:red;(B){C}&#39;,sans-serif">Literal</text>');
     expect(out).not.toMatch(/<a\b|<style\b|style=|example\.org/);
+  });
+
+  it('keeps presentation fallbacks and applies CSS declaration priority', () => {
+    const out = clean(`<svg>
+      <rect fill="#008000" stroke-width="2" style="fill:var(--badge-color);stroke-width:calc(1px + 2px)"/>
+      <rect style="fill:#0f0;fill:bogus"/>
+      <rect style="fill:red !IMPORTANT; /* normal declaration */ fill:blue"/>
+      <rect style="fill:orange!important;fill:rgb(1,2,3)!important;fill:blue"/>
+      </svg>`);
+    expect(out).toContain('<rect fill="#008000" stroke-width="2"></rect>');
+    expect(out).toContain('<rect fill="#0f0"></rect>');
+    expect(out).toContain('<rect fill="red"></rect>');
+    expect(out).toContain('<rect fill="rgb(1,2,3)"></rect>');
   });
 
   it('keeps static artwork in links and inlines an embedded SVG icon', () => {
