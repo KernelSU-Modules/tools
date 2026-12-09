@@ -52,6 +52,13 @@ const SVG_DROP = new Set(['script', 'style', 'foreignobject', 'iframe', 'image',
   'animatetransform', 'animatecolor', 'set', 'discard', 'handler', 'listener', 'feimage', 'video', 'audio', 'canvas',
   'object', 'embed', 'html', 'body']);
 
+const XLINK_NS = 'http://www.w3.org/1999/xlink';
+const SVG_REFERENCE_TAGS = new Set(['use', 'lineargradient', 'radialgradient', 'pattern']);
+const SVG_INLINE_PAINT_ATTRS = new Set(
+  ('fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin ' +
+    'font-family font-size font-weight font-style text-anchor opacity color').split(' '),
+);
+
 const SVG_ATTRS = new Set(
   (
     'id class viewbox width height x y x1 y1 x2 y2 cx cy r rx ry fx fy d points fill fill-opacity fill-rule clip-rule ' +
@@ -59,8 +66,8 @@ const SVG_ATTRS = new Set(
     'stroke-opacity opacity transform gradientunits gradienttransform spreadmethod offset stop-color stop-opacity ' +
     'clip-path clippathunits mask maskunits maskcontentunits pattern patternunits patterncontentunits ' +
     'patterntransform font-family font-size font-weight font-style text-anchor dominant-baseline ' +
-    'alignment-baseline baseline-shift letter-spacing word-spacing textlength lengthadjust xmlns xmlns:xlink ' +
-    'version preserveaspectratio href xlink:href role aria-label aria-hidden shape-rendering text-rendering ' +
+    'alignment-baseline baseline-shift letter-spacing word-spacing textlength lengthadjust xmlns ' +
+    'version preserveaspectratio role aria-label aria-hidden shape-rendering text-rendering ' +
     'color-interpolation-filters visibility display dx dy filter in in2 stddeviation result mode operator values ' +
     'type flood-color flood-opacity k1 k2 k3 k4 color overflow xml:space'
   ).split(/\s+/),
@@ -87,14 +94,48 @@ function safeValue(name: string, value: string, allowLocalUrls = true): string |
   if (value.length > 65536) return null;
   // eslint-disable-next-line no-control-regex
   const v = value.replace(/[\u0000- ]/g, '').toLowerCase();
-  if (name === 'href' || name === 'xlink:href') return value.trim().startsWith('#') && !/[\s"'<>]/.test(value.trim()) ? value.trim() : null;
+  if (name === 'href') return /^#[^\s"'<>]+$/.test(value.trim()) ? value.trim() : null;
   if (name === 'xmlns') return value === 'http://www.w3.org/2000/svg' ? value : null;
-  if (name === 'xmlns:xlink') return value === 'http://www.w3.org/1999/xlink' ? value : null;
   if (/(?:javascript|vbscript|data):|expression\(|@import|<|>/.test(v)) return null;
   // Only local references in url(...).
   const urls = v.match(/url\(([^)]*)\)/g) ?? [];
   if (urls.some((u) => !allowLocalUrls || !/^url\(['"]?#[^'"()]+['"]?\)$/.test(u))) return null;
   return value;
+}
+
+function xlinkPrefixes(attrs: Record<string, string>, inherited: ReadonlySet<string>): ReadonlySet<string> {
+  let prefixes: Set<string> | undefined;
+  for (const [name, value] of Object.entries(attrs)) {
+    if (!name.startsWith('xmlns:')) continue;
+    const prefix = name.slice('xmlns:'.length);
+    prefixes ??= new Set(inherited);
+    if (value === XLINK_NS) prefixes.add(prefix);
+    else prefixes.delete(prefix);
+  }
+  return prefixes ?? inherited;
+}
+
+function svgHref(attrs: Record<string, string>, prefixes: ReadonlySet<string>): string | undefined {
+  if (Object.hasOwn(attrs, 'href')) return attrs.href;
+  for (const prefix of prefixes) {
+    const name = `${prefix}:href`;
+    if (Object.hasOwn(attrs, name)) return attrs[name];
+  }
+}
+
+function inlinePaint(style: string | undefined): Map<string, string> | undefined {
+  if (!style || style.length > 65536) return;
+  const properties = new Map<string, string>();
+  for (const declaration of style.split(';')) {
+    const colon = declaration.indexOf(':');
+    if (colon < 0) continue;
+    const name = declaration.slice(0, colon).trim().toLowerCase();
+    const value = declaration.slice(colon + 1).trim();
+    if (!SVG_INLINE_PAINT_ATTRS.has(name) || !value || /[\\{}!]|\/\*/.test(value)) continue;
+    const safe = safeValue(name, value, false);
+    if (safe !== null) properties.set(name, safe);
+  }
+  return properties;
 }
 
 const EMBEDDED_ICON_TAGS = {
@@ -105,8 +146,7 @@ const IMAGE_PLACEMENT = ['x', 'y', 'width', 'height', 'preserveAspectRatio'] as 
 const IMAGE_GROUP_ATTRS = ['transform', 'opacity', 'display', 'visibility', 'clip-path', 'mask', 'filter'] as const;
 const EMBEDDED_ICON_DEFAULTS = { fill: 'black', stroke: 'none', color: 'black', 'fill-opacity': '1', 'stroke-opacity': '1' };
 
-function inlineSvgIcon(attrs: Record<string, string>): string | null {
-  const href = attrs.href ?? attrs['xlink:href'] ?? '';
+function inlineSvgIcon(attrs: Record<string, string>, href = ''): string | null {
   const prefix = 'data:image/svg+xml;base64,';
   if (!href.startsWith(prefix) || href.length > 65_536) return null;
   const payload = href.slice(prefix.length);
@@ -143,7 +183,8 @@ function sanitizeSvgMarkup(text: string, placement?: Record<string, string>): st
   const src = text.replace(/^﻿/, '');
   if (/<!ENTITY/i.test(src)) return null;
   const out: string[] = [];
-  const stack: string[] = [];
+  const stack: { tag: string; prefixes: ReadonlySet<string> }[] = [];
+  const emptyPrefixes = new Set<string>();
   let skip = 0;
   let sawRoot = false;
   let rootOk = false;
@@ -160,8 +201,9 @@ function sanitizeSvgMarkup(text: string, placement?: Record<string, string>): st
           skip = 1;
           return;
         }
+        const prefixes = xlinkPrefixes(attribs, stack.at(-1)?.prefixes ?? emptyPrefixes);
         if (name === 'image' && stack.length > 0 && !placement) {
-          const icon = inlineSvgIcon(attribs);
+          const icon = inlineSvgIcon(attribs, svgHref(attribs, prefixes));
           if (icon !== null) out.push(icon);
           skip = 1;
           return;
@@ -175,6 +217,12 @@ function sanitizeSvgMarkup(text: string, placement?: Record<string, string>): st
         const tag = isLink ? 'g' : (SVG_CASE[name] ?? name);
         let s = `<${tag}`;
         const seen = new Set<string>();
+        const paint = inlinePaint(attribs.style);
+        if (!placement && SVG_REFERENCE_TAGS.has(name)) {
+          const href = svgHref(attribs, prefixes);
+          const local = href === undefined ? null : safeValue('href', href);
+          if (local !== null) s += ` href="${esc(local)}"`;
+        }
         if (stack.length === 0 && name === 'svg') {
           s += ' xmlns="http://www.w3.org/2000/svg"';
           seen.add('xmlns');
@@ -188,13 +236,18 @@ function sanitizeSvgMarkup(text: string, placement?: Record<string, string>): st
         for (const [rawAttr, value] of Object.entries(attribs)) {
           const a = rawAttr.toLowerCase();
           if (!SVG_ATTRS.has(a) || seen.has(a) || a.startsWith('on')) continue;
-          const isHref = a === 'href' || a === 'xlink:href';
-          if ((isLink || placement) && isHref) continue;
+          if (paint?.has(a)) continue;
           if (placement && a === 'id') continue;
           const v = safeValue(a, value, !placement);
           if (v === null) continue;
           seen.add(a);
           s += ` ${SVG_CASE[a] ?? a}="${esc(v)}"`;
+        }
+        if (paint) {
+          for (const [key, value] of paint) {
+            seen.add(key);
+            s += ` ${key}="${esc(value)}"`;
+          }
         }
         if (placement && stack.length === 0) {
           for (const [key, value] of Object.entries(EMBEDDED_ICON_DEFAULTS)) {
@@ -202,12 +255,12 @@ function sanitizeSvgMarkup(text: string, placement?: Record<string, string>): st
           }
         }
         out.push(s + '>');
-        stack.push(tag);
+        stack.push({ tag, prefixes });
       },
       onclosetag() {
         if (skip) return void skip--;
         const t = stack.pop();
-        if (t) out.push(`</${t}>`);
+        if (t) out.push(`</${t.tag}>`);
       },
       ontext(text) {
         if (!skip && stack.length) out.push(esc(text));
@@ -217,7 +270,7 @@ function sanitizeSvgMarkup(text: string, placement?: Record<string, string>): st
   );
   parser.write(src);
   parser.end();
-  while (stack.length) out.push(`</${stack.pop()}>`);
+  while (stack.length) out.push(`</${stack.pop()!.tag}>`);
   if (!rootOk || out.length === 0) return null;
   return out.join('');
 }

@@ -267,6 +267,31 @@ describe('sanitizeSvg', () => {
     expect(out).toContain('hi &amp; bye');
   });
 
+  it('normalizes local XLink references using their namespace scope', () => {
+    const xlink = 'http://www.w3.org/1999/xlink';
+    const out = clean(`<svg xmlns:p="${xlink}"><defs><path id="outline" d="M0 0H10V10Z"/>
+      <clipPath id="clip"><use p:href="#outline"/></clipPath></defs>
+      <g xmlns:p="urn:other"><use p:href="#foreign"/></g>
+      <use p:href="#outline" href="#preferred"/><use p:href="https://evil.example/path.svg#x"/>
+      <rect clip-path="url(#clip)"/></svg>`);
+    expect(out).toContain('<clipPath id="clip"><use href="#outline"></use></clipPath>');
+    expect(out).toContain('<use href="#preferred"></use>');
+    expect(out).toContain('clip-path="url(#clip)"');
+    expect(out).not.toMatch(/p:href|#foreign|evil\.example/);
+  });
+
+  it('converts static inline paint on linked translation artwork to presentation attributes', () => {
+    const out = clean(`<svg><defs><style>@import url(https://example.org/font.css);</style></defs>
+      <a href="https://example.org/translations"><text fill="black"
+        style="font-family:'Source Sans 3',sans-serif;font-size:11px;fill:#808080;text-anchor:end">Arabic</text>
+        <rect width="20" style="fill:#cc3d20;fill-opacity:1;stroke:none;cursor:url(https://example.org/cursor)"/>
+        <rect fill="green" style="fill:url(https://example.org/paint)"/></a></svg>`);
+    expect(out).toContain('<text font-family="&#39;Source Sans 3&#39;,sans-serif" font-size="11px" fill="#808080" text-anchor="end">Arabic</text>');
+    expect(out).toContain('<rect width="20" fill="#cc3d20" fill-opacity="1" stroke="none"></rect>');
+    expect(out).toContain('<rect fill="green"></rect>');
+    expect(out).not.toMatch(/<a\b|<style\b|style=|example\.org/);
+  });
+
   it('keeps static artwork in links and inlines an embedded SVG icon', () => {
     const icon = Buffer.from('<svg viewBox="0 0 24 24"><path fill="#181717" d="M0 0L24 24"/><image href="https://evil.example/track.png"/></svg>').toString('base64');
     const out = clean(`<svg><image x="5" y="3" width="14" height="14" href="data:image/svg+xml;base64,${icon}"/><a href="#local" onclick="run()" fill="#333"><text>Stars</text></a><text>38</text></svg>`);
