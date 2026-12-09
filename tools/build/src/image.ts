@@ -48,7 +48,7 @@ const SVG_TAGS = new Set([
   'fedropshadow', 'metadata',
 ]);
 /** Removed together with their content. */
-const SVG_DROP = new Set(['script', 'style', 'foreignobject', 'iframe', 'image', 'a', 'animate', 'animatemotion',
+const SVG_DROP = new Set(['script', 'style', 'foreignobject', 'iframe', 'image', 'animate', 'animatemotion',
   'animatetransform', 'animatecolor', 'set', 'discard', 'handler', 'listener', 'feimage', 'video', 'audio', 'canvas',
   'object', 'embed', 'html', 'body']);
 
@@ -83,7 +83,7 @@ function esc(s: string): string {
   );
 }
 
-function safeValue(name: string, value: string): string | null {
+function safeValue(name: string, value: string, allowLocalUrls = true): string | null {
   if (value.length > 65536) return null;
   // eslint-disable-next-line no-control-regex
   const v = value.replace(/[\u0000- ]/g, '').toLowerCase();
@@ -93,8 +93,41 @@ function safeValue(name: string, value: string): string | null {
   if (/(?:javascript|vbscript|data):|expression\(|@import|<|>/.test(v)) return null;
   // Only local references in url(...).
   const urls = v.match(/url\(([^)]*)\)/g) ?? [];
-  if (urls.some((u) => !/^url\(['"]?#[^'"()]+['"]?\)$/.test(u))) return null;
+  if (urls.some((u) => !allowLocalUrls || !/^url\(['"]?#[^'"()]+['"]?\)$/.test(u))) return null;
   return value;
+}
+
+const EMBEDDED_ICON_TAGS = {
+  svg: true, g: true, title: true, desc: true, path: true,
+  rect: true, circle: true, ellipse: true, line: true, polyline: true, polygon: true,
+};
+const IMAGE_PLACEMENT = ['x', 'y', 'width', 'height', 'preserveAspectRatio'] as const;
+const IMAGE_GROUP_ATTRS = ['transform', 'opacity', 'display', 'visibility', 'clip-path', 'mask', 'filter'] as const;
+const EMBEDDED_ICON_DEFAULTS = { fill: 'black', stroke: 'none', color: 'black', 'fill-opacity': '1', 'stroke-opacity': '1' };
+
+function inlineSvgIcon(attrs: Record<string, string>): string | null {
+  const href = attrs.href ?? attrs['xlink:href'] ?? '';
+  const prefix = 'data:image/svg+xml;base64,';
+  if (!href.startsWith(prefix) || href.length > 65_536) return null;
+  const payload = href.slice(prefix.length);
+  if (!/^[a-zA-Z0-9+/]+={0,2}$/.test(payload)) return null;
+  // An SVG loaded as an image uses the embedding element's viewport and clips to it.
+  const placement: Record<string, string> = { x: '0', y: '0', preserveAspectRatio: 'xMidYMid meet', overflow: 'hidden' };
+  for (const key of IMAGE_PLACEMENT) {
+    const value = attrs[key];
+    if (value !== undefined && safeValue(key.toLowerCase(), value, false) !== null) placement[key] = value;
+  }
+  if (!placement.width || !placement.height) return null;
+  const icon = sanitizeSvgMarkup(td.decode(Buffer.from(payload, 'base64')), placement);
+  if (icon === null) return null;
+  let groupAttrs = '';
+  for (const key of IMAGE_GROUP_ATTRS) {
+    const raw = attrs[key];
+    if (raw === undefined) continue;
+    const value = safeValue(key, raw);
+    if (value !== null) groupAttrs += ` ${key}="${esc(value)}"`;
+  }
+  return groupAttrs ? `<g${groupAttrs}>${icon}</g>` : icon;
 }
 
 /**
@@ -102,10 +135,15 @@ function safeValue(name: string, value: string): string | null {
  * Returns null if the document is not an SVG root or nothing survives.
  */
 export function sanitizeSvg(input: Uint8Array): Uint8Array | null {
-  const src = td.decode(input).replace(/^﻿/, '');
+  const clean = sanitizeSvgMarkup(td.decode(input));
+  return clean === null ? null : new TextEncoder().encode(clean + '\n');
+}
+
+function sanitizeSvgMarkup(text: string, placement?: Record<string, string>): string | null {
+  const src = text.replace(/^﻿/, '');
   if (/<!ENTITY/i.test(src)) return null;
   const out: string[] = [];
-  const stack: (string | null)[] = [];
+  const stack: string[] = [];
   let skip = 0;
   let sawRoot = false;
   let rootOk = false;
@@ -113,29 +151,55 @@ export function sanitizeSvg(input: Uint8Array): Uint8Array | null {
     {
       onopentag(rawName, attribs) {
         const name = rawName.toLowerCase();
+        if (skip) return void skip++;
         if (!sawRoot) {
           sawRoot = true;
           rootOk = name === 'svg';
-        }
-        if (skip) return void skip++;
-        if (SVG_DROP.has(name) || !SVG_TAGS.has(name)) {
+        } else if (placement && stack.length === 0) {
+          rootOk = false;
           skip = 1;
           return;
         }
-        const tag = SVG_CASE[name] ?? name;
+        if (name === 'image' && stack.length > 0 && !placement) {
+          const icon = inlineSvgIcon(attribs);
+          if (icon !== null) out.push(icon);
+          skip = 1;
+          return;
+        }
+        const isLink = name === 'a';
+        if (placement ? !Object.hasOwn(EMBEDDED_ICON_TAGS, name) : !isLink && (SVG_DROP.has(name) || !SVG_TAGS.has(name))) {
+          skip = 1;
+          return;
+        }
+        // Preserve styling and drawable children without keeping the SVG link.
+        const tag = isLink ? 'g' : (SVG_CASE[name] ?? name);
         let s = `<${tag}`;
         const seen = new Set<string>();
         if (stack.length === 0 && name === 'svg') {
           s += ' xmlns="http://www.w3.org/2000/svg"';
           seen.add('xmlns');
+          if (placement) {
+            for (const [key, value] of Object.entries(placement)) {
+              s += ` ${key}="${esc(value)}"`;
+              seen.add(key.toLowerCase());
+            }
+          }
         }
         for (const [rawAttr, value] of Object.entries(attribs)) {
           const a = rawAttr.toLowerCase();
           if (!SVG_ATTRS.has(a) || seen.has(a) || a.startsWith('on')) continue;
-          const v = safeValue(a, value);
+          const isHref = a === 'href' || a === 'xlink:href';
+          if ((isLink || placement) && isHref) continue;
+          if (placement && a === 'id') continue;
+          const v = safeValue(a, value, !placement);
           if (v === null) continue;
           seen.add(a);
           s += ` ${SVG_CASE[a] ?? a}="${esc(v)}"`;
+        }
+        if (placement && stack.length === 0) {
+          for (const [key, value] of Object.entries(EMBEDDED_ICON_DEFAULTS)) {
+            if (!seen.has(key)) s += ` ${key}="${value}"`;
+          }
         }
         out.push(s + '>');
         stack.push(tag);
@@ -155,5 +219,5 @@ export function sanitizeSvg(input: Uint8Array): Uint8Array | null {
   parser.end();
   while (stack.length) out.push(`</${stack.pop()}>`);
   if (!rootOk || out.length === 0) return null;
-  return new TextEncoder().encode(out.join('') + '\n');
+  return out.join('');
 }

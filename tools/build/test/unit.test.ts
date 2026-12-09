@@ -267,6 +267,29 @@ describe('sanitizeSvg', () => {
     expect(out).toContain('hi &amp; bye');
   });
 
+  it('keeps static artwork in links and inlines an embedded SVG icon', () => {
+    const icon = Buffer.from('<svg viewBox="0 0 24 24"><path fill="#181717" d="M0 0L24 24"/><image href="https://evil.example/track.png"/></svg>').toString('base64');
+    const out = clean(`<svg><image x="5" y="3" width="14" height="14" href="data:image/svg+xml;base64,${icon}"/><a href="#local" onclick="run()" fill="#333"><text>Stars</text></a><text>38</text></svg>`);
+    expect(out).toMatch(/<svg[^>]* x="5" y="3"[^>]* width="14" height="14"[^>]* viewBox="0 0 24 24"[^>]*><path fill="#181717" d="M0 0L24 24"><\/path><\/svg>/);
+    expect(out).toContain('<g fill="#333"><text>Stars</text></g><text>38</text>');
+    expect(out).not.toMatch(/<a\b|<image\b|href=|onclick=|evil\.example|data:/);
+  });
+
+  it('preserves image transforms and clipping when inlining an icon', () => {
+    const icon = Buffer.from('<svg x="50" viewBox="0 0 24 24" overflow="visible" preserveAspectRatio="none"><path d="M0 0L24 24"/></svg>').toString('base64');
+    const out = clean(`<svg fill="none"><image width="14" height="14" transform="translate(8 4)" opacity=".5" href="data:image/svg+xml;base64,${icon}"/></svg>`);
+    expect(out).toContain('<g transform="translate(8 4)" opacity=".5"><svg');
+    expect(out).toContain('x="0" y="0" preserveAspectRatio="xMidYMid meet" overflow="hidden"');
+    expect(out).toContain('fill="black" stroke="none"');
+    expect(out).not.toMatch(/x="50"|overflow="visible"|preserveAspectRatio="none"/);
+  });
+
+  it('drops embedded SVGs with multiple root elements', () => {
+    const icon = Buffer.from('<svg viewBox="0 0 24 24"><path d="M0 0L24 24"/></svg><rect width="24" height="24"/>').toString('base64');
+    const out = clean(`<svg><image width="14" height="14" href="data:image/svg+xml;base64,${icon}"/><text>Stars</text></svg>`);
+    expect(out).toBe('<svg xmlns="http://www.w3.org/2000/svg"><text>Stars</text></svg>\n');
+  });
+
   it.each([
     '<svg onload="alert(1)"><rect/></svg>',
     '<svg><script>alert(1)</script></svg>',
