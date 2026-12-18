@@ -133,7 +133,7 @@ export const ModuleLock = z
     prerelease: LockedRelease.nullable(),
     /**
      * Highest versionCode ever accepted for this module ID, any channel. Never decreases; survives deleted releases and
-     * repository transfers. New releases must exceed it (equal = same version when that release is still locked).
+     * repository transfers. New prereleases must exceed it.
      */
     maxVersionCode: VersionCode.nullable(),
     /**
@@ -141,6 +141,8 @@ export const ModuleLock = z
      * (the stable release was deleted or demoted and an older locked release stands in), sync reports `stable-fallback`.
      */
     maxStableVersionCode: VersionCode.nullable(),
+    /** ZIP of the last top stable at transfer. Consumed on successful stable publication. */
+    transferStableSha256: Sha256Hex.optional(),
     /** Validated releases (stable + pre), newest versionCode first, max policy.history.keepReleases. */
     releases: z.array(LockedRelease),
     /** releaseId (string) -> result; each releaseId is downloaded at most once. */

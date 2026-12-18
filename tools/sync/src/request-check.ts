@@ -164,6 +164,9 @@ export async function checkRequest(
       id: record.id,
       policy: d.policy,
       // Transfers: the module's high-water mark applies to the new repository (warning only).
+      maxStableVersionCode: request.kind === 'transfer' ? (bound?.maxStableVersionCode ?? null) : null,
+      transferStableSha256: request.kind === 'transfer' && bound?.stable && bound.repositoryId !== source.repositoryId &&
+        bound.stable.versionCode === bound.maxStableVersionCode ? bound.stable.asset.sha256 : undefined,
       maxVersionCode: request.kind === 'transfer' ? (bound?.maxVersionCode ?? null) : null,
       locked: request.kind === 'transfer' && bound && bound.repositoryId === source.repositoryId ? [...bound.releases] : [],
       seen: {},

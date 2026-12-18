@@ -129,12 +129,12 @@ describe('auth and permission errors (m3)', () => {
 });
 
 describe('transfer requests on listed records (M3)', () => {
-  it('validate the NEW repository separately from the current binding; versionCode not above the mark is a warning', async () => {
+  it.each([true, false])('rebinds a stable transfer only for identical ZIPs (identical=%s)', async (identical) => {
     const gh = new FakeGitHub();
     const { repo, commit } = setupRepo(gh, 'demo.mod');
     gh.addRelease(repo, { tag: 'v5', zip: moduleZip('demo.mod', 5), commit });
     const n = setupRepo(gh, 'demo.mod', 303);
-    const nrel = gh.addRelease(n.repo, { tag: 'v5', zip: moduleZip('demo.mod', 5), commit: n.commit });
+    const nrel = gh.addRelease(n.repo, { tag: 'v5', zip: identical ? moduleZip('demo.mod', 5) : moduleZip('demo.mod', 5, 'changed'), commit: n.commit });
     const rec = withRequest(record('demo.mod', repo), 'transfer', n.repo);
     const dir = await makeDataDir([rec]);
     const { report } = await run(gh, dir);
@@ -142,13 +142,20 @@ describe('transfer requests on listed records (M3)', () => {
     const st = (await readStatus(dir)).modules['demo.mod']!;
     expect(st).toMatchObject({ repositoryId: 101, health: 'ok', stable: { tag: 'v5', versionCode: 5 }, maxVersionCode: 5 });
     expect(st.request).toMatchObject({ submissionId: 'reqabcdefg', repositoryId: 303, ok: true, latestTag: 'v5', releaseId: nrel.id });
-    expect(st.request!.issues).toMatchObject([{ code: 'version-not-newer', severity: 'warning' }]);
+    expect(st.request!.issues).toMatchObject(identical ? [] : [{ code: 'version-not-newer', severity: 'warning' }]);
     expect(gh.checkRuns.find((c) => c.external_id === `release:${nrel.id}`)).toMatchObject({ conclusion: 'success' });
 
-    // After approval (source swapped): the old marks carry over, the same versionCode is not accepted again.
+    // Approval carries the stable digest into the new binding.
     await writeRecord(dir, { ...record('demo.mod', n.repo), review: { submissionId: 'reqabcdefg', kind: 'transfer', submittedBy: 5, submittedAt: '2026-10-01T00:00:00Z', decision: 'approved', decidedBy: 1, decidedVia: 'portal', decidedAt: '2026-09-01T00:00:00Z', reason: null } });
     await run(gh, dir, {}, later(60_000));
     const m = (await readLock(dir)).modules['demo.mod']!;
+    if (identical) {
+      expect(m.stable?.releaseId).toBe(nrel.id);
+      expect(m.transferStableSha256).toBeUndefined();
+      return;
+    }
+    expect(m.health.message).toContain('after transfer');
+    expect(m.health.message).toContain('version-not-newer');
     expect([m.repositoryId, m.stable, m.maxVersionCode]).toEqual([303, null, 5]);
     expect(m.seen[String(nrel.id)]).toMatchObject({ ok: false, code: 'version-not-newer' });
     expect((await readStatus(dir)).modules['demo.mod']!.request).toBeNull();

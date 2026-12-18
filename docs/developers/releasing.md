@@ -57,14 +57,12 @@ anything that would fail, so you don't burn a version number.
 - `versionCode` must be a plain decimal integer in **1 … 2147483647** (int32), like in the
   KernelSU Manager. Only `versionCode` decides which version is newer; the `version` string is
   display text.
-- Every new release must have a `versionCode` **greater than the highest versionCode KernelSU Modules has
-  ever accepted for this module ID** — stable or prerelease. This high-water mark never goes down: it
-  survives deleted releases and transfers to another repository.
-- A release with exactly that highest versionCode, on the same channel (stable/prerelease) as the
-  locked release that has it, is "the same version" and ignored (the Check Run is still a success).
-- Any other **release** is rejected with [`version-not-newer`](checks.md#version-not-newer) —
-  including re-using the versionCode of a deleted release, and publishing a final release with the
-  same versionCode as an accepted prerelease.
+- New **stable** releases must exceed the highest stable versionCode ever accepted. CI builds
+  can be ahead of stable or share its code. Stable takes precedence on ties.
+- **Prereleases** must exceed the highest code across both channels. Both thresholds survive
+  deletion and transfer. A locked duplicate at its channel threshold is ignored with a successful check.
+- Other stable releases fail with [version-not-newer](checks.md#version-not-newer). An approved
+  transfer may rebind the highest stable with the same code and byte-identical ZIP after validation.
 - Any other **prerelease** is only ignored: it is not listed, and its Check Run is `neutral` (a
   grey mark on the commit, not a failure) with a `version-not-newer` warning. This lets CI publish
   canary / nightly prereleases that keep the last versionCode. Bump the versionCode for prereleases
@@ -73,7 +71,7 @@ anything that would fail, so you don't burn a version number.
   delete the stable release or mark it as a prerelease, KernelSU Modules **falls back to the newest
   older release** it still keeps (health note `stable-fallback`); only when none is left is the module
   hidden from the index (`stable-unavailable`). Either way, the next release must have a versionCode
-  above the highest one ever accepted — re-publishing the deleted versionCode is rejected.
+  above the highest stable code ever accepted.
 - KernelSU Modules keeps the 10 most recent valid releases as version history.
 - When a repository is synced for the first time (new listing or transfer to another
   repository), only the newest eligible release and releases published after it are checked; older
@@ -88,10 +86,7 @@ description (see [module.yaml](module-yaml.md#markdown-and-html-in-descriptions)
 
 Mark a release as **pre-release** on GitHub (or `prerelease: true` in the action) to publish a
 test build. Prereleases are checked and recorded but are not offered as the stable version; the
-current site and Manager do not show them yet. A prerelease counts towards the highest accepted
-versionCode, so the final release must either use an even higher versionCode, or you **promote the
-prerelease** by unticking "Set as a pre-release" on GitHub (KernelSU Modules re-reads the flag on every
-sync). Publishing the final with the same versionCode as the accepted prerelease is rejected.
+current site and Manager do not show them yet. A final release can use the same code as a beta. Users already on that beta need a higher code to receive an automatic update.
 
 ## Using the module-release action
 

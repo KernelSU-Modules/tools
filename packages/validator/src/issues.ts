@@ -208,7 +208,7 @@ export const ISSUE_DEFS = {
 
   /* ---------------- version rules ---------------- */
   'version-not-newer': {
-    summary: '(caller) The versionCode is not above the highest versionCode ever accepted for this module (stable or prerelease). Releases are rejected; prereleases are only ignored (not listed).',
+    summary: '(caller) The versionCode is not above the applicable high-water mark (stable history for releases, both channels for prereleases). Releases are rejected; prereleases are only ignored (not listed).',
     fix: 'Bump versionCode in module.prop above that value, or untick "pre-release" on an accepted prerelease to promote it.',
   },
 

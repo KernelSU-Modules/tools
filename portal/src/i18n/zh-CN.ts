@@ -203,7 +203,7 @@ export const zhCN: Record<MessageKey, string> = {
   'attention.rejected': '申请已被拒绝，ID 已释放。修复问题后可以重新提交。',
   'attention.changesRequested': '维护者要求修改。请按审核意见修改后重新提交；该 ID 会为你保留 30 天。',
   'attention.suspended': '已暂停：模块已从网站和管理器中隐藏。',
-  'attention.noStable': '已收录但尚未展示：还没有通过校验的 Release。请发布一个 immutable release。',
+  'attention.noStable': '已收录，暂未展示。尚无可用的稳定版，请查看 GitHub 上的发布检查结果。',
   'attention.installMissing': '仓库上已卸载 KernelSU Modules App，同步已暂停。',
   'attention.syncError': '同步失败。请查看信息以及 Release commit 上名为 "KernelSU Modules" 的检查。',
   'attention.stale': '同步暂时失败，网站继续展示上一次成功的数据。',

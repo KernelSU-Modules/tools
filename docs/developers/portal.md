@@ -57,10 +57,9 @@ reports [`owner-changed`](checks.md#owner-changed) and the new owner should requ
 The new repository must pass the precheck with no errors, and a transfer that needs review also
 requires a GitHub account at least one year old. The new repository must meet the same requirements (App installed, `module.yaml` with the same
 `id`, immutable releases whose `module.prop` has the same `id`). While the transfer is open, every
-sync validates the **new** repository and posts Check Runs there. Its releases must use a versionCode
-higher than the highest one KernelSU Modules ever accepted for this module — if the newest release in the
-new repository is not higher, the request shows a warning: it will not be published after the
-transfer, so publish a higher versionCode there. On the first sync after the transfer only the newest
+sync validates the **new** repository and posts Check Runs there. The new repository may
+reuse the highest stable code with the identical ZIP. Otherwise normal channel thresholds apply.
+On the first sync after transfer only the newest
 eligible release (and later ones) is checked.
 
 ## My modules

@@ -370,22 +370,11 @@ unavailable).
 
 ### version-not-newer
 
-**Cause:** the release's `versionCode` is not greater than the highest `versionCode` KernelSU Modules has
-ever accepted for this module ID (stable or prerelease). This high-water mark never goes down: it
-survives deleted releases and transfers to another repository. A release with exactly that highest
-versionCode on the same channel (stable/prerelease) as the locked release is treated as the same
-version and silently ignored. Any other release is rejected (error), including:
-
-- re-using the versionCode of a release you deleted;
-- publishing a final release with the same versionCode as an accepted prerelease.
-
-Any other **prerelease** is only ignored: it is not listed and its Check Run is `neutral` with this
-code as a warning — for example CI canary builds that keep the last versionCode.
-
-**Fix:** publish a new release with a higher `versionCode` in `module.prop` (for an ignored
-prerelease, only if users should be offered it as an update). To finish a beta
-without bumping, untick **pre-release** on the accepted prerelease instead — that promotes it to
-stable. See [versionCode rules](releasing.md#versioncode-rules).
+Stable releases must exceed the highest stable code. Prereleases must exceed the highest code
+across both channels. Older prereleases are ignored with a neutral check. Increase the code in
+`module.prop` to publish an update. An approved transfer can reuse the highest stable code
+with the identical ZIP. If a stable was rejected under the old shared threshold, use **Sync now**
+to retry the newest eligible stable. See [versionCode rules](releasing.md#versioncode-rules).
 
 ## ZIP structure
 

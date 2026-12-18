@@ -202,7 +202,7 @@ export const en = {
   'attention.rejected': 'The submission was rejected. The ID has been released; you can fix the problem and submit again.',
   'attention.changesRequested': 'A maintainer asked for changes. Fix what the review note says, then resubmit; the ID is reserved for you for 30 days.',
   'attention.suspended': 'Suspended: the module is hidden from the site and the manager app.',
-  'attention.noStable': 'Listed but not visible yet: no release has passed validation. Publish an immutable release.',
+  'attention.noStable': 'Hidden until a stable release is accepted. Check the release validation results on GitHub.',
   'attention.installMissing': 'The KernelSU Modules App is no longer installed on the repository; syncing is paused.',
   'attention.syncError': 'Sync is failing. See the message and the "KernelSU Modules" check run on your release commit.',
   'attention.stale': 'Sync is temporarily failing; the site keeps showing the last good data.',

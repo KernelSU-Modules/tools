@@ -37,7 +37,8 @@ export interface ReleaseStageInput {
   fullName: string;
   id: string;
   policy: Policy;
-  /** High-water mark: new releases must exceed it (null: nothing accepted yet). */
+  maxStableVersionCode: number | null;
+  transferStableSha256?: string | undefined;
   maxVersionCode: number | null;
   /** Currently locked releases (for "same version" detection). */
   locked: LockedRelease[];
@@ -155,29 +156,13 @@ export function selectFirstSync(releases: GhRelease[], fullName: string, bindTim
 
 export type VersionDecision = { kind: 'newer' } | { kind: 'same'; ref: LockedRelease } | { kind: 'older'; message: string };
 
-/**
- * versionCode rules against the module's high-water mark: strictly greater -> new version; equal to the highest
- * accepted versionCode of a still-locked release on the same channel -> same version (ignored); anything else
- * (lower, reused after deletion, final release re-using a prerelease's versionCode) -> version-not-newer (an error for
- * releases; prereleases are only ignored, with a neutral Check Run).
- */
+/** Compare stable against stable history and prereleases against both channels. */
 export function versionDecision(versionCode: number, prerelease: boolean, max: number | null, locked: LockedRelease[]): VersionDecision {
   if (max === null || versionCode > max) return { kind: 'newer' };
-  const at = locked.filter((r) => r.versionCode === versionCode);
-  if (versionCode === max) {
-    const same = at.find((r) => r.prerelease === prerelease);
-    if (same) return { kind: 'same', ref: same };
-    if (at.length)
-      return {
-        kind: 'older',
-        message: `versionCode ${versionCode} is already used by the ${at[0]!.prerelease ? 'prerelease' : 'release'} ${at[0]!.tag}. ${
-          at[0]!.prerelease ? 'To promote it, untick "pre-release" on that release; otherwise publish' : 'Publish'
-        } a new release with a versionCode above ${max}.`,
-      };
-    return { kind: 'older', message: `versionCode ${versionCode} was already accepted for this module (the release is gone); versionCodes cannot be reused. Use a versionCode above ${max}.` };
-  }
-  const top = locked.find((r) => r.versionCode === max);
-  return { kind: 'older', message: `versionCode ${versionCode} is not higher than ${max}, the highest versionCode accepted for this module${top ? ` (${top.tag})` : ''}.` };
+  const same = locked.find((r) => r.versionCode === max && r.prerelease === prerelease);
+  if (versionCode === max && same) return { kind: 'same', ref: same };
+  const scope = prerelease ? 'overall' : 'stable';
+  return { kind: 'older', message: `versionCode ${versionCode} must exceed the highest ${scope} versionCode (${max}).` };
 }
 
 export async function processReleases(i: ReleaseStageInput): Promise<ReleaseStageResult> {
@@ -186,6 +171,7 @@ export async function processReleases(i: ReleaseStageInput): Promise<ReleaseStag
   const accepted: LockedRelease[] = [];
   let transient = false;
   let max = i.maxVersionCode;
+  let stableMax = i.maxStableVersionCode;
   const locked = [...i.locked];
   const request = i.mode === 'request';
   const restore = i.mode === 'restore';
@@ -286,7 +272,9 @@ export async function processReleases(i: ReleaseStageInput): Promise<ReleaseStag
     // 3. version rules
     if (validated && asset && sha256) {
       out.versionCode = validated.versionCode;
-      const d = versionDecision(validated.versionCode, rel.prerelease, max, locked);
+      const rebind = !locked.some((r) => !r.prerelease) && !rel.prerelease && validated.versionCode === stableMax && sha256 === i.transferStableSha256;
+      const threshold = rel.prerelease ? max : stableMax;
+      const d = rebind ? { kind: 'newer' as const } : versionDecision(validated.versionCode, rel.prerelease, threshold, locked);
       const label = `${validated.version} (${validated.versionCode})`;
       if (request) {
         // Validation of a requested repository: nothing is locked; version rules only inform the reviewer.
@@ -329,6 +317,7 @@ export async function processReleases(i: ReleaseStageInput): Promise<ReleaseStag
           versionCode: validated.versionCode,
           prop: validated.props,
         };
+        if (!rel.prerelease && (stableMax === null || validated.versionCode > stableMax)) stableMax = validated.versionCode;
         accepted.push(lockedRel);
         locked.push(lockedRel);
         if (max === null || validated.versionCode > max) max = validated.versionCode;
@@ -383,7 +372,7 @@ export function capSeen(seen: ModuleLock['seen'], cap = SEEN_CAP): ModuleLock['s
   return Object.fromEntries(keys.slice(0, cap).map((k) => [k, seen[k]!]));
 }
 
-const byNewest = (a: LockedRelease, b: LockedRelease) => b.versionCode - a.versionCode || b.releaseId - a.releaseId;
+const byNewest = (a: LockedRelease, b: LockedRelease) => b.versionCode - a.versionCode || Number(a.prerelease) - Number(b.prerelease) || b.releaseId - a.releaseId;
 
 /**
  * Merge previously locked + newly accepted releases, refresh mutable fields (name, body, prerelease) from the
@@ -394,7 +383,7 @@ const byNewest = (a: LockedRelease, b: LockedRelease) => b.versionCode - a.versi
  * stable = the locked non-prerelease release with the highest versionCode. When the stable release is deleted (or
  * demoted) it falls back to the newest older one still locked, with a `stable-fallback` health note; only when no
  * non-prerelease release is left does stable become null (module hidden, `stable-unavailable`). New releases still
- * have to exceed maxVersionCode either way; maxStableVersionCode (highest versionCode ever stable) never decreases.
+ * have to exceed their channel threshold; maxStableVersionCode (highest versionCode ever stable) never decreases.
  */
 export function recomputeReleases(
   prev: Pick<ModuleLock, 'stable' | 'prerelease' | 'releases' | 'maxVersionCode' | 'maxStableVersionCode'>,
@@ -433,7 +422,7 @@ export function recomputeReleases(
     maxStableVersionCode === null || (stable && stable.versionCode >= maxStableVersionCode)
       ? null
       : stable
-        ? `stable-fallback: the stable release (versionCode ${maxStableVersionCode}) was deleted or marked as prerelease; listing the older ${stable.tag} (versionCode ${stable.versionCode}) until a release with a versionCode above ${maxVersionCode} is published.`
-        : `stable-unavailable: the stable release (versionCode ${maxStableVersionCode}) was deleted or marked as prerelease and no older release is left; the module is hidden until a release with a versionCode above ${maxVersionCode} is published.`;
+        ? `stable-fallback: the stable release (versionCode ${maxStableVersionCode}) was deleted or marked as prerelease; listing the older ${stable.tag} (versionCode ${stable.versionCode}) until a release with a versionCode above ${maxStableVersionCode} is published.`
+        : `stable-unavailable: the stable release (versionCode ${maxStableVersionCode}) is unavailable in this repository and no older release is left; the module is hidden until a release with a versionCode above ${maxStableVersionCode} is published.`;
   return { stable, prerelease, releases, maxVersionCode, maxStableVersionCode, note };
 }

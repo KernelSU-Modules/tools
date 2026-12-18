@@ -16,7 +16,7 @@ const noSleep = async () => {};
 function walk(dir: string, base = dir): string[] {
   return readdirSync(dir).flatMap((n) => {
     const f = path.join(dir, n);
-    return statSync(f).isDirectory() ? walk(f, base) : [path.relative(base, f)];
+    return statSync(f).isDirectory() ? walk(f, base) : [path.relative(base, f).split(path.sep).join('/')];
   });
 }
 

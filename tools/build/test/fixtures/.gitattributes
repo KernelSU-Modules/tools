@@ -1,0 +1,2 @@
+# Content hashes in the fixture lock are computed over LF bytes.
+* text=auto eol=lf

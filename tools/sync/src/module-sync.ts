@@ -78,6 +78,8 @@ export function freshLock(record: RegistryRecord, source: Source, prev?: ModuleL
     prerelease: null,
     maxVersionCode: prev?.maxVersionCode ?? null,
     maxStableVersionCode: prev?.maxStableVersionCode ?? null,
+    ...(prev?.stable && prev.stable.versionCode === prev.maxStableVersionCode
+      ? { transferStableSha256: prev.stable.asset.sha256 } : {}),
     releases: [],
     seen: {},
     health: { status: 'error', installation: 'present', lastAttemptAt: new Date(0).toISOString(), lastSuccessAt: null, message: null },
@@ -121,6 +123,13 @@ export async function syncModule(
   // A different repositoryId means an approved transfer to another repository: start over (keeping the marks).
   const base: ModuleLock = prev && prev.repositoryId === source.repositoryId ? prev : freshLock(record, source, prev);
   const lock: ModuleLock = { ...base, health: { ...base.health } };
+  // Pre-schema transfer proof from KernelSU-Modules/repo@42ff83198c2fec7b4c739609cb7e54c33d29802f.
+  // The old binding was already discarded before transferStableSha256 existed.
+  if (record.id === 'zygisksu' && source.repositoryId === 594330628 && record.review?.submissionId === 'nwpoy366id' &&
+      record.review.decision === 'approved' && record.review.kind === 'transfer' && !lock.stable &&
+      lock.maxStableVersionCode === 880 && lock.seen['437695261']?.code === 'version-not-newer') {
+    lock.transferStableSha256 = '186a0a26c9fcb895af1954b42de831433c23d72d1bd0758b986069154359db67';
+  }
   const report: ModuleReport = {
     id: record.id,
     recordStatus: record.status,
@@ -331,6 +340,11 @@ export async function syncModule(
         seen[String(r.id)] = { ok: false, skipped: true, message: 'Not examined: published before the newest eligible release when the module was bound.', checkedAt: nowIso };
       candidates = sel.process;
     } else candidates = pickCandidates(list, seen, opts.force);
+    // Retry only the newest stable rejected by the former shared version rule.
+    if (opts.force && !firstSync && (lock.transferStableSha256 || lock.maxStableVersionCode !== lock.maxVersionCode)) {
+      const newest = selectFirstSync(list.filter((r) => !r.prerelease), repo.fullName, null).process[0];
+      if (newest && seen[String(newest.id)]?.code === 'version-not-newer') candidates.push(newest);
+    }
     lock.seen = seen;
     const pool = [...base.releases, base.stable, base.prerelease].filter((x): x is LockedRelease => !!x);
 
@@ -395,6 +409,8 @@ export async function syncModule(
         fullName: repo.fullName,
         id: record.id,
         policy: d.policy,
+        maxStableVersionCode: lock.maxStableVersionCode,
+        transferStableSha256: lock.transferStableSha256,
         assetPattern: manifest.release?.assetPattern,
         metamodule: manifest.metamodule,
         kind: manifest.kind,
@@ -423,7 +439,17 @@ export async function syncModule(
     });
     const { note, ...picked } = rc;
     Object.assign(lock, picked);
-    if (note) notes.push(note);
+    if (lock.stable) delete lock.transferStableSha256;
+    if (note && lock.transferStableSha256)
+      notes.push(`stable-unavailable: after transfer, publish the identical stable ZIP (versionCode ${lock.maxStableVersionCode}) or a higher stable versionCode.`);
+    else if (note) notes.push(note);
+    if (!lock.stable) {
+      const latest = list.filter((r) => !r.draft && !r.prerelease)
+        .sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? '') || b.id - a.id)[0];
+      const failure = latest && lock.seen[String(latest.id)];
+      if (latest && failure?.code && !failure.ok && !failure.ignored && failure.message)
+        notes.push(`${latest.tag_name} (${failure.code}): ${failure.message}`);
+    }
     if (opts.force && d.checks) await reemitNewestRelease(gh, repo.fullName, list, lock, report.releases, d, log);
     return done();
   } catch (e) {

@@ -560,12 +560,12 @@ class Builder {
     for (const r of [stable, ...ml.releases]) if (!byId.has(r.releaseId)) byId.set(r.releaseId, r);
     let rels = [...byId.values()]
       .filter((r) => r === stable || r.prerelease || r.versionCode < stable.versionCode)
-      .sort((a, b) => b.versionCode - a.versionCode || iso(b.publishedAt) - iso(a.publishedAt) || b.releaseId - a.releaseId);
+      .sort((a, b) => b.versionCode - a.versionCode || Number(a.prerelease) - Number(b.prerelease) || iso(b.publishedAt) - iso(a.publishedAt) || b.releaseId - a.releaseId);
     const keep = this.policy.history.keepReleases;
     if (rels.length > keep) {
       const head = rels.slice(0, keep);
       if (!head.includes(stable)) head[keep - 1] = stable;
-      rels = head.sort((a, b) => b.versionCode - a.versionCode || iso(b.publishedAt) - iso(a.publishedAt));
+      rels = head.sort((a, b) => b.versionCode - a.versionCode || Number(a.prerelease) - Number(b.prerelease) || iso(b.publishedAt) - iso(a.publishedAt));
     }
     const firstStable = rels.find((r) => !r.prerelease);
     if (firstStable !== stable) throw new ModuleError('lock inconsistency: stable is not the newest non-prerelease release');

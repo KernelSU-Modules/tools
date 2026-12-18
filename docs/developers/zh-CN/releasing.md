@@ -37,11 +37,11 @@ immutable release 的资源和 tag 都被冻结，而且 KernelSU Modules 对每
 ## versionCode 规则
 
 - `versionCode` 必须是 **1 … 2147483647**（int32）范围内的普通十进制整数，与 KernelSU Manager 一致。只有 `versionCode` 决定哪个版本更新；`version` 字符串仅用于显示。
-- 每个新 release 的 `versionCode` 必须**大于 KernelSU Modules 曾为该模块 ID 接受过的最高 versionCode**（稳定版或预发布）。这个最高值永不下降：删除 release 或转移到另一个仓库后依然保留。
-- 恰好等于该最高 versionCode、且与持有该值的锁定 release 渠道相同（稳定版 / 预发布）的 release 是"同一版本"，会被忽略（Check Run 仍为成功）。
-- 其他情况下，**正式版**会被 [`version-not-newer`](checks.md#version-not-newer) 拒绝——包括复用已删除 release 的 versionCode，以及发布与已接受预发布 versionCode 相同的正式版。
+- 新**稳定版**的 versionCode 必须高于历史稳定版最高值。预发布可以领先稳定版，也可以与稳定版同号，同号时优先展示稳定版。
+- 新**预发布**的 versionCode 必须高于两个渠道的历史最高值。删除或迁移仓库不会降低这些值。与同渠道已锁定版本同号且等于对应最高值时，检查成功并忽略重复版本。
+- 其他正式版会触发 [version-not-newer](checks.md#version-not-newer)。迁移获批后，新仓库可重新绑定版本号和 ZIP SHA-256 均与原仓库最高稳定版一致且通过校验的发布。
 - 其他情况下，**预发布**只会被忽略：不会上架，Check Run 为 `neutral`（commit 上显示灰色标记，而不是失败），附带 `version-not-newer` 警告。这样 CI 可以发布沿用上一个 versionCode 的 canary / nightly 预发布。希望用户能收到更新的预发布，请提升 versionCode。
-- **稳定版本**是有效的非预发布 release 中 `versionCode` 最高的那个。如果你删除了稳定版 release 或把它标记为预发布，KernelSU Modules 会**回退到仍保留的最新的更早 release**（健康状况提示 `stable-fallback`）；只有一个都不剩时，模块才会**从索引中隐藏**（`stable-unavailable`）。无论哪种情况，下一个 release 的 versionCode 都必须高于曾接受过的最高值——用已删除 release 的 versionCode 重新发布会被拒绝。
+- **稳定版本**是有效的非预发布 release 中 `versionCode` 最高的那个。如果你删除了稳定版 release 或把它标记为预发布，KernelSU Modules 会**回退到仍保留的最新的更早 release**（健康状况提示 `stable-fallback`）；只有一个都不剩时，模块才会**从索引中隐藏**（`stable-unavailable`）。无论哪种情况，下一个稳定版的 versionCode 都必须高于历史稳定版最高值——用已删除 release 的 versionCode 重新发布会被拒绝。
 - KernelSU Modules 保留最近 10 个有效 release 作为版本历史。
 - 仓库首次同步时（新上架或转移到另一个仓库），只检查最新的合格 release 及其后发布的 release；更早的 release 只做记录，不会生成 Check Run。
 
@@ -51,7 +51,7 @@ release notes 会作为该版本的更新日志展示，渲染和清理方式与
 
 ## 预发布
 
-在 GitHub 上将 release 标记为 **pre-release**（或在 action 中设置 `prerelease: true`）即可发布测试版。预发布会被检查并记录，但不会作为稳定版本提供；当前的站点和 Manager 暂不显示它们。预发布同样计入已接受的最高 versionCode，因此正式版要么使用更高的 versionCode，要么在 GitHub 上取消 "Set as a pre-release" 勾选来**提升该预发布**（KernelSU Modules 每次同步都会重新读取该标记）。发布与已接受预发布 versionCode 相同的正式版会被拒绝。
+在 GitHub 上将 release 标记为 **pre-release**（或在 action 中设置 `prerelease: true`）即可发布测试版。预发布会被检查并记录，但不会作为稳定版本提供；当前的站点和 Manager 暂不显示它们。正式版可以沿用预发布的版本号。要让已安装该预发布的用户收到自动更新，请提高版本号。
 
 ## 使用 module-release action
 

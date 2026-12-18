@@ -606,26 +606,36 @@ describe('sync: mutable fields and channels', () => {
     expect(m.health.message).toMatch(/^stable-unavailable: .* no older release is left/);
   });
 
-  it('prereleases raise the high-water mark; a final release must exceed it (or the beta is promoted)', async () => {
+  it('tracks stable independently, including multiple releases after a newer CI build', async () => {
     const gh = new FakeGitHub();
     const { repo, commit } = setupRepo(gh, 'demo.mod');
     gh.addRelease(repo, { tag: 'v5', zip: moduleZip('demo.mod', 5), commit });
     const dir = await makeDataDir([record('demo.mod', repo)]);
     await run(gh, dir);
-    const beta = gh.addRelease(repo, { tag: 'v7-beta', zip: moduleZip('demo.mod', 7), commit, prerelease: true });
+    gh.addRelease(repo, { tag: 'ci', zip: moduleZip('demo.mod', 7, 'beta'), commit, prerelease: true });
+    gh.addRelease(repo, { tag: 'v6', zip: moduleZip('demo.mod', 6), commit });
+    const old = gh.addRelease(repo, { tag: 'late', zip: moduleZip('demo.mod', 5), commit });
     await run(gh, dir, {}, later(30_000));
-    const six = gh.addRelease(repo, { tag: 'v6', zip: moduleZip('demo.mod', 6), commit });
-    const seven = gh.addRelease(repo, { tag: 'v7', zip: moduleZip('demo.mod', 7), commit });
-    const { report } = await run(gh, dir, {}, later(60_000));
-    let m = (await readLock(dir)).modules['demo.mod']!;
-    expect(m.seen[String(six.id)]).toMatchObject({ ok: false, code: 'version-not-newer' });
-    expect(m.seen[String(seven.id)]).toMatchObject({ ok: false, code: 'version-not-newer' });
-    expect(report.modules[0]!.releases.find((r) => r.tag === 'v7')!.issues[0]!.message).toMatch(/prerelease v7-beta/);
-    expect([m.stable!.tag, m.prerelease!.tag, m.maxVersionCode]).toEqual(['v5', 'v7-beta', 7]);
-    beta.prerelease = false; // promote
-    await run(gh, dir, {}, later(90_000));
-    m = (await readLock(dir)).modules['demo.mod']!;
-    expect([m.stable!.tag, m.prerelease, m.maxStableVersionCode]).toEqual(['v7-beta', null, 7]);
+    const m = (await readLock(dir)).modules['demo.mod']!;
+    expect([m.stable!.tag, m.prerelease!.tag, m.maxVersionCode, m.maxStableVersionCode]).toEqual(['v6', 'ci', 7, 6]);
+    expect(m.seen[String(old.id)]?.code).toBe('version-not-newer');
+    gh.addRelease(repo, { tag: 'v7', zip: moduleZip('demo.mod', 7), commit });
+    await run(gh, dir, {}, later(60_000));
+    expect((await readLock(dir)).modules['demo.mod']).toMatchObject({ stable: { tag: 'v7' }, prerelease: null, maxStableVersionCode: 7 });
+  });
+
+  it('repairs a previously rejected stable on forced sync after a same-code CI build', async () => {
+    const gh = new FakeGitHub();
+    const { repo, commit } = setupRepo(gh, 'demo.mod');
+    gh.addRelease(repo, { tag: 'ci-7982', zip: moduleZip('demo.mod', 7982, '2.2.2'), commit, prerelease: true });
+    const dir = await makeDataDir([record('demo.mod', repo)]);
+    await run(gh, dir);
+    const stable = gh.addRelease(repo, { tag: 'v2.2.3', zip: moduleZip('demo.mod', 7982, '2.2.3'), commit });
+    const lock = await readLock(dir);
+    lock.modules['demo.mod']!.seen[String(stable.id)] = { checkedAt: T0.toISOString(), ok: false, code: 'version-not-newer' };
+    await writeFile(join(dir, 'sources.lock.json'), serializeLock(lock));
+    await run(gh, dir, { module: 'demo.mod' }, later(60_000));
+    expect((await readLock(dir)).modules['demo.mod']).toMatchObject({ stable: { tag: 'v2.2.3' }, prerelease: null, maxStableVersionCode: 7982 });
   });
 });
 
