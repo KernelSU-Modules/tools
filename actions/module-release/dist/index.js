@@ -7840,7 +7840,7 @@ var ISSUE_DEFS = {
   },
   /* ---------------- version rules ---------------- */
   "version-not-newer": {
-    summary: "(caller) The versionCode is not above the highest versionCode ever accepted for this module (stable or prerelease). Releases are rejected; prereleases are only ignored (not listed).",
+    summary: "(caller) The versionCode is not above the applicable high-water mark (stable history for releases, both channels for prereleases). Releases are rejected; prereleases are only ignored (not listed).",
     fix: 'Bump versionCode in module.prop above that value, or untick "pre-release" on an accepted prerelease to promote it.'
   },
   /* ---------------- ZIP structure ---------------- */
@@ -28005,7 +28005,7 @@ var ModuleLock = external_exports.object({
   prerelease: LockedRelease.nullable(),
   /**
    * Highest versionCode ever accepted for this module ID, any channel. Never decreases; survives deleted releases and
-   * repository transfers. New releases must exceed it (equal = same version when that release is still locked).
+   * repository transfers. New prereleases must exceed it.
    */
   maxVersionCode: VersionCode.nullable(),
   /**
@@ -28013,6 +28013,8 @@ var ModuleLock = external_exports.object({
    * (the stable release was deleted or demoted and an older locked release stands in), sync reports `stable-fallback`.
    */
   maxStableVersionCode: VersionCode.nullable(),
+  /** ZIP of the last top stable at transfer. Consumed on successful stable publication. */
+  transferStableSha256: Sha256Hex.optional(),
   /** Validated releases (stable + pre), newest versionCode first, max policy.history.keepReleases. */
   releases: external_exports.array(LockedRelease),
   /** releaseId (string) -> result; each releaseId is downloaded at most once. */
