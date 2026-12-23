@@ -147,7 +147,7 @@ Actor: app:<app-slug> via sync|cron                    (automated writes without
 State machine (Worker enforces; precondition = current record state at reader.baseCommit):
 - submit: no record, or record `rejected`, or `pending` older than `policy.pending.expireDays`, or `changes-requested` (by its submitter; by anyone once `review.decidedAt` is older than `policy.pending.expireDays`) → `pending` + `request{kind: submit}` (trailer `Resubmits: <sid>` when replacing a returned submission). Requests carry an optional submitter `note` (≤ 1000 chars).
 - Any new request that replaces an expired open request edits the old Telegram message to "expired" (trailer `Expired: <sid>`).
-- transfer: record `listed|suspended` → if user is admin of both old and new repo: update `source` (auto) else `request{kind: transfer}`.
+- transfer: record `listed|suspended` → if user is admin of both old and new repo (possibly the same one): update `source` (auto) else `request{kind: transfer}`. If the old repo's current owner is no longer `source.ownerId`, auto also requires `review.decision == approved` and `review.submittedBy == user` (who submitted the current binding), whatever the target repo.
 - approve(submissionId): requires `request.submissionId == submissionId`; submit → `listed`, transfer → swap `source`; clears `request`, writes `review`.
 - reject: same precondition; submit → `rejected`; transfer → unchanged source.
 - request changes: same precondition, submit requests only: `pending` → `changes-requested`, clears `request`, writes `review{decision: changes-requested, reason (required), source}`. While reserved (see submit), the ID counts as taken and `review.source.repositoryId` as bound. Trailer `Returned-by: github:<id> via portal`.
@@ -252,7 +252,7 @@ POST /oauth/token                authorization_code (PKCE, redirect_uri, client 
 
 JSON API (cookie session; mutating requests require header X-CSRF-Token = csrf from /api/me):
 GET  /api/me                      {user:{id,login,avatarUrl}|null, isMaintainer, csrf, installUrl}
-GET  /api/repos                   {repos: [{repositoryId, fullName, private, defaultBranch, installationId, isAdmin, registeredId|null}], truncated}
+GET  /api/repos                   {repos: [{repositoryId, ownerId, fullName, private, defaultBranch, installationId, isAdmin, registeredId|null}], truncated}
                                   ≤30 GitHub requests; truncated=true when installations/repositories were cut
 POST /api/precheck                {repositoryId, ref?, id?} -> PrecheckResult {ok, issues: Issue[], manifest?, latestRelease?: {tag, immutable, url?, asset?: {name, size, digest, url}}}
                                   API-only, never downloads the ZIP: forks need commits of their own vs the parent's default

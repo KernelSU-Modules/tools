@@ -163,7 +163,7 @@ describe('submission', () => {
     const repos = list.repos as any[];
     expect(repos).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ repositoryId: 501, fullName: 'alice/demo', isAdmin: true, installationId: 10, registeredId: 'demo.toolbox' }),
+        expect.objectContaining({ repositoryId: 501, ownerId: 1, fullName: 'alice/demo', isAdmin: true, installationId: 10, registeredId: 'demo.toolbox' }),
         expect.objectContaining({ repositoryId: 502, registeredId: null }),
       ]),
     );
@@ -518,6 +518,69 @@ describe('request replacement and transfers', () => {
     const young = (await (await b.post('/api/transfers', { id: 'demo.toolbox', repositoryId: 601 })).json()) as any;
     expect(young.error.code).toBe('account-too-new');
     expect(h.world.record('demo.toolbox').request).toBeUndefined();
+  });
+
+  describe('transfer after the bound repository changed owner', () => {
+    /** demo.toolbox was bound while alice (1) owned 601, which now belongs to bob (2); alice is still an admin. */
+    async function moved(review: Record<string, unknown> | null) {
+      const w = await world1();
+      w.bobs.admins = [1, 2];
+      const own = w.h.world.addRepo({ id: 602, full_name: 'bob/elsewhere', owner: { id: 2, login: 'bob' }, admins: [1, 2] });
+      w.h.world.install(20, { id: 2, login: 'bob' }, [601, 602]);
+      w.h.world.publishModule(own, 'demo.toolbox');
+      await w.h.world.writeData({
+        'modules/demo.toolbox.yaml': YAML.stringify({
+          id: 'demo.toolbox',
+          status: 'listed',
+          source: { host: 'github', repositoryId: 601, ownerId: 1, fullName: 'alice/thing', manifestPath: 'module.yaml' },
+          ...(review
+            ? {
+                review: {
+                  submissionId: 'abcdefghij', kind: 'submit', submittedBy: 1, submittedAt: '2026-01-01T00:00:00Z', decision: 'approved',
+                  decidedBy: MAINTAINER.id, decidedVia: 'portal', decidedAt: '2026-01-01T00:00:00Z', reason: null, ...review,
+                },
+              }
+            : {}),
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+        }),
+      });
+      return w;
+    }
+    const transfer = async (h: H, user: any, repositoryId: number) =>
+      (await (await (await login(h, user)).post('/api/transfers', { id: 'demo.toolbox', repositoryId })).json()) as any;
+
+    it.each([601, 602])('is automatic for who submitted the module (target %i)', async (target) => {
+      const { h, alice } = await moved({});
+      const { repos } = (await (await (await login(h, alice)).get('/api/repos')).json()) as any;
+      expect(repos).toContainEqual(expect.objectContaining({ repositoryId: 601, ownerId: 2, registeredId: 'demo.toolbox' }));
+      expect(await transfer(h, alice, target)).toMatchObject({ autoApproved: true });
+      expect(h.world.record('demo.toolbox').source).toMatchObject({ repositoryId: target, ownerId: 2 });
+      expect(h.world.dispatches.map((d) => d.inputs)).toEqual([{ reason: 'transfer', module: 'demo.toolbox' }]);
+    });
+
+    // 602: moving the module to another repository of the new owner must not get around the review
+    it.each([601, 602])('needs review for any other admin (target %i)', async (target) => {
+      const { h, bob } = await moved({});
+      const body = await transfer(h, bob, target);
+      expect(body.autoApproved).toBe(false);
+      expect(h.world.record('demo.toolbox')).toMatchObject({
+        status: 'listed',
+        source: { repositoryId: 601, ownerId: 1 },
+        request: { kind: 'transfer', submittedBy: 2, source: { repositoryId: target, ownerId: 2 } },
+      });
+      expect(h.world.telegram[0]!.body.text).toContain('alice/thing');
+      const m = await login(h, h.world.users.get(MAINTAINER.id)!);
+      expect((await m.post(`/api/admin/requests/${body.submissionId}/approve`)).status).toBe(200);
+      expect(h.world.record('demo.toolbox')).toMatchObject({ source: { repositoryId: target, ownerId: 2 }, review: { submittedBy: 2, decision: 'approved' } });
+    });
+
+    it('a rejected request or a missing review does not make someone the submitter', async () => {
+      const rejected = await moved({ kind: 'transfer', submittedBy: 2, decision: 'rejected', reasonCode: 'other', reason: 'no' });
+      expect((await transfer(rejected.h, rejected.bob, 601)).autoApproved).toBe(false);
+      const none = await moved(null);
+      expect((await transfer(none.h, none.alice, 601)).autoApproved).toBe(false);
+    });
   });
 
   it('transfer: admin of new repo only needs review; approve swaps the source', async () => {

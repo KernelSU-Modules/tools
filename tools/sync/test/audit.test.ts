@@ -160,6 +160,29 @@ describe('transfer requests on listed records (M3)', () => {
     expect(m.seen[String(nrel.id)]).toMatchObject({ ok: false, code: 'version-not-newer' });
     expect((await readStatus(dir)).modules['demo.mod']!.request).toBeNull();
   });
+
+  it('the same repository under a new owner: request validated while paused, releases of the pause picked up after approval', async () => {
+    const gh = new FakeGitHub();
+    const { repo, commit } = setupRepo(gh, 'demo.mod');
+    gh.addRelease(repo, { tag: 'v5', zip: moduleZip('demo.mod', 5), commit });
+    const old = record('demo.mod', { ...repo });
+    const dir = await makeDataDir([old]);
+    await run(gh, dir);
+    repo.ownerId = 12345;
+    const v6 = gh.addRelease(repo, { tag: 'v6', zip: moduleZip('demo.mod', 6), commit });
+    await writeRecord(dir, withRequest(old, 'transfer', repo));
+    await run(gh, dir, {}, later(60_000));
+    const st = (await readStatus(dir)).modules['demo.mod']!;
+    expect(st).toMatchObject({ health: 'stale', message: expect.stringMatching(/^owner-changed:/), stable: { tag: 'v5' } });
+    expect(st.request).toMatchObject({ repositoryId: repo.id, ok: true, latestTag: 'v6', issues: [] });
+
+    await writeRecord(dir, { ...record('demo.mod', repo), review: { submissionId: 'reqabcdefg', kind: 'transfer', submittedBy: 5, submittedAt: '2026-10-01T00:00:00Z', decision: 'approved', decidedBy: 1, decidedVia: 'portal', decidedAt: later(90_000).toISOString(), reason: null } });
+    await run(gh, dir, {}, later(120_000));
+    const m = (await readLock(dir)).modules['demo.mod']!;
+    expect(m.health).toMatchObject({ status: 'ok', message: null });
+    expect(m.stable).toMatchObject({ releaseId: v6.id, versionCode: 6 });
+    expect(m.releases.map((r) => r.tag)).toContain('v5');
+  });
 });
 
 describe('GC and commit (m9, n1)', () => {

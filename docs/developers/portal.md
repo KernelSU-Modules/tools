@@ -52,7 +52,11 @@ hand-over to a new maintainer. If you are an admin of **both** the current and t
 the transfer applies immediately; otherwise maintainers review it. Renaming a repository does not
 need a transfer: modules are bound to the repository's numeric ID, not its name. Transferring the
 repository itself to another account or organization, however, changes its owner — the check run
-reports [`owner-changed`](checks.md#owner-changed) and the new owner should request a transfer.
+reports [`owner-changed`](checks.md#owner-changed) and an admin of the repository
+should open **Transfer**, choose the module and select that same repository as the target. After such
+an owner change the transfer applies immediately only for the person who submitted the module (or, if
+it was transferred before, who requested the last approved transfer); a transfer by any other admin,
+including one to a different repository, is reviewed by maintainers.
 
 The new repository must pass the precheck with no errors, and a transfer that needs review also
 requires a GitHub account at least one year old. The new repository must meet the same requirements (App installed, `module.yaml` with the same

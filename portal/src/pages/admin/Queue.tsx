@@ -5,7 +5,7 @@ import { useAction, useApp, useAsync, useDocumentTitle } from '../../context.tsx
 import { Alert, Badge, DL, Empty, ErrorBox, ExternalLink, Field, Loading, PageHeader, IssueList, RequestCheckView, StatusBadge } from '../../components/ui.tsx';
 import { formatDate, formatRelative, githubRepoUrl, githubUserUrl } from '../../lib/format.ts';
 import { REASON_CODES, rejectNeedsText } from '../../lib/admin.ts';
-import { repoFullName } from '../../lib/status.ts';
+import { repoFullName, transferFrom } from '../../lib/status.ts';
 import type { QueueItem, ReasonCode } from '../../api/types.ts';
 import type { MessageKey } from '../../i18n/index.ts';
 import { ArrowLeft, Check, ExternalLinkIcon, Eye, Inbox, RefreshCw, Undo2, X } from '../../components/icons.tsx';
@@ -134,7 +134,7 @@ export function RequestDetail({ submissionId }: { submissionId: string }) {
   }
   const r = item.request;
   const requested = repoFullName(item, r.source);
-  const current = item.source && repoFullName(item, item.source);
+  const current = transferFrom(item, r.source.repositoryId);
   const needsText = rejectNeedsText(reasonCode || undefined);
   const canReject = !!reasonCode && (!needsText || reason.trim().length > 0) && reason.length <= 500;
   const canRequestChanges = r.kind === 'submit' && changes.trim().length > 0 && changes.length <= 500;

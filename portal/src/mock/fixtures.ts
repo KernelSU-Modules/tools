@@ -26,7 +26,7 @@ const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString().r
 const sha = (seed: string) => (seed.repeat(40) + '0'.repeat(64)).replace(/[^0-9a-f]/g, 'a').slice(0, 40);
 
 export function repo(id: number, fullName: string, extra: Partial<Repo> = {}): Repo {
-  return { repositoryId: id, fullName, private: false, defaultBranch: 'main', installationId: 5000 + (id % 7), isAdmin: true, registeredId: null, ...extra };
+  return { repositoryId: id, ownerId: 1001, fullName, private: false, defaultBranch: 'main', installationId: 5000 + (id % 7), isAdmin: true, registeredId: null, ...extra };
 }
 
 export const initialRepos = (): Repo[] => [
@@ -44,6 +44,7 @@ export const initialRepos = (): Repo[] => [
   repo(100012, 'alice/spam-thing', { registeredId: 'spam.thing' }),
   repo(100013, 'alice/suspended', { registeredId: 'suspended.mod' }),
   repo(100014, 'alice/move-me', { registeredId: 'move.me' }),
+  repo(100015, 'alice-org/moved', { ownerId: 3001, registeredId: 'moved.org' }),
 ];
 
 export function src(r: Repo, ownerId = 1001): Source {
@@ -100,6 +101,17 @@ export function initialModules(repos: Repo[]): MyModule[] {
         stable: release('0.9.0', 90, 60 * 24 * 10),
         maxVersionCode: 95,
         message: 'GitHub API returned 502 while listing releases; serving last good data.',
+      }),
+    },
+    {
+      // the repository was transferred to an organization after the module was bound
+      id: 'moved.org',
+      status: 'listed',
+      source: { ...src(r(100015)), ownerId: 1001, fullName: 'alice/moved' },
+      review: { submissionId: 'm0ved0rg00', kind: 'submit', submittedBy: 1001, submittedAt: ago(60 * 24 * 60), decision: 'approved', decidedBy: 2001, decidedVia: 'portal', decidedAt: ago(60 * 24 * 59), reason: null },
+      sync: syncStatus(r(100015), 'stale', {
+        stable: release('2.0.0', 200, 60 * 48),
+        message: 'owner-changed: the repository owner changed (bound owner id 1001, now 3001); request a transfer in the Developer Portal',
       }),
     },
     {

@@ -4,11 +4,11 @@ import { useAction, useApp, useAsync, useDocumentTitle } from '../context.tsx';
 import { Alert, DL, Empty, ErrorBox, Field, Loading, PageHeader, TruncatedReposNotice } from '../components/ui.tsx';
 import { getModules, getRepos, invalidate } from '../store.ts';
 import { ArrowLeftRight, Package } from '../components/icons.tsx';
-import { repoFullName } from '../lib/status.ts';
+import { canReceive, repoFullName, transferFrom } from '../lib/status.ts';
 import type { TransferResponse } from '../api/types.ts';
 import { NOTE_MAX } from './Submit.tsx';
 
-/** Move a module (listed|suspended) to another repository the user administers. */
+/** Move a module (listed|suspended) to another repository the user administers, or rebind its repository to a new owner. */
 export function Transfer({ initialId, initialRepositoryId }: { initialId?: string | null; initialRepositoryId?: number | null }) {
   const { api, t } = useApp();
   useDocumentTitle(t('transfer.title'));
@@ -24,7 +24,7 @@ export function Transfer({ initialId, initialRepositoryId }: { initialId?: strin
   const [modules, { repos, truncated }] = data.data;
   const movable = modules.filter((m) => m.status === 'listed' || m.status === 'suspended');
   const current = movable.find((m) => m.id === id);
-  const targets = repos.filter((r) => r.isAdmin && !r.registeredId && r.repositoryId !== current?.source?.repositoryId);
+  const targets = repos.filter((r) => canReceive(r, current));
   const target = repos.find((r) => r.repositoryId === repoId);
 
   if (done) {
@@ -54,7 +54,7 @@ export function Transfer({ initialId, initialRepositoryId }: { initialId?: strin
   const onSubmit = async (e: Event) => {
     e.preventDefault();
     if (!ready) return;
-    if (!confirm(t('transfer.confirm', { id, from: current.source ? repoFullName(current, current.source) : '?', to: target.fullName }))) return;
+    if (!confirm(t('transfer.confirm', { id, from: transferFrom(current, target.repositoryId) ?? '?', to: target.fullName }))) return;
     const r = await action.run();
     if (r) {
       invalidate('repos', 'modules');

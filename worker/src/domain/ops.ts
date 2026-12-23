@@ -12,7 +12,7 @@ import { indexOf, recordsForRepo } from './index.ts';
 import { h } from './telegram.ts';
 import { decidedMessage, reviewKeyboard, reviewMessage, type DecisionNote } from './messages.ts';
 import { precheck, type PrecheckResult } from './precheck.ts';
-import { isRepoAdmin, userRepo, type RepoInfo } from './repo.ts';
+import { userRepo, type RepoInfo } from './repo.ts';
 import {
   applyApprove,
   applyExpire,
@@ -21,6 +21,7 @@ import {
   applyRequestChanges,
   applySubmit,
   applyTransfer,
+  transferIsAuto,
   findBinding,
   idIsFree,
   requestExpired,
@@ -229,12 +230,13 @@ export async function createTransfer(svc: Services, user: UserCtx, body: { repos
   const repo = await verifyTargetRepo(svc, user, body.repositoryId);
   const bound = findBinding(recordsForRepo(snap, repo.id), repo.id, snap.policy, now, cur.id);
   if (bound) throw new ApiError(409, 'repo-bound', `${repo.full_name} is already bound to module "${bound.id}".`);
-  const oldAdmin = cur.source.repositoryId === repo.id ? true : await isRepoAdmin(user.gh, cur.source.repositoryId);
+  const old = cur.source.repositoryId === repo.id ? repo : await userRepo(user.gh, cur.source.repositoryId);
+  const auto = transferIsAuto(cur, old && { ownerId: old.owner.id, isAdmin: old.permissions?.admin === true }, user.id);
   const pre = requirePrecheck(await safePrecheck(svc, repo, snap, cur.id));
   return openRequest(
     svc,
     user,
-    { kind: 'transfer', id: cur.id, repo, pre, note, auto: oldAdmin, previousFullName: cur.source.fullName, previousRepositoryId: cur.source.repositoryId },
+    { kind: 'transfer', id: cur.id, repo, pre, note, auto, previous: cur.source },
     defer,
   );
 }
@@ -249,8 +251,8 @@ async function openRequest(
     pre: PrecheckResult | null;
     note?: string;
     auto?: boolean;
-    previousFullName?: string;
-    previousRepositoryId?: number;
+    /** Binding the transfer was checked against. */
+    previous?: Source;
   },
   defer?: Defer,
 ) {
@@ -265,7 +267,7 @@ async function openRequest(
         id: o.id,
         submissionId,
         fullName: o.repo.full_name,
-        previousFullName: o.previousFullName ?? null,
+        previousFullName: o.previous?.fullName ?? null,
         submitter: { id: user.id, login: user.login, createdAt },
         precheck: o.pre,
         note: o.note ?? null,
@@ -298,8 +300,8 @@ async function openRequest(
         if (errs.length) throw new PreconditionFailed(errs[0]!.message, errs[0]!.code);
         next = applySubmit(cur, n, s2.policy, now);
       } else {
-        if (o.auto && cur?.source && cur.source.repositoryId !== o.previousRepositoryId) {
-          // The source changed after we verified admin rights on the old repo: that check no longer applies.
+        if (o.auto && cur?.source && (cur.source.repositoryId !== o.previous?.repositoryId || cur.source.ownerId !== o.previous.ownerId)) {
+          // The source changed after we decided to skip review (transferIsAuto): that check no longer applies.
           throw new PreconditionFailed('the module source changed; please retry', 'source-changed');
         }
         next = applyTransfer(cur, n, !!o.auto, s2.policy, now);

@@ -1,4 +1,4 @@
-import type { Issue, ModuleStatus, MyModule, RecordStatus, RequestCheck, Source, SyncHealth } from '../api/types.ts';
+import type { Issue, ModuleStatus, MyModule, RecordStatus, Repo, RequestCheck, Source, SyncHealth } from '../api/types.ts';
 
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
 
@@ -53,6 +53,25 @@ export function canSync(m: Pick<MyModule, 'status' | 'request'>): boolean {
  */
 export function repoFullName(m: { sync?: Pick<ModuleStatus, 'repositoryId' | 'fullName'> }, source: Pick<Source, 'repositoryId' | 'fullName'>): string {
   return m.sync?.repositoryId === source.repositoryId ? m.sync.fullName : source.fullName;
+}
+
+/**
+ * Name of the repository a transfer to `targetId` moves the module from. When it is the same repository under a new
+ * owner, the synced name already is the new one: use the name it was bound with.
+ */
+export function transferFrom(m: { source?: Source; sync?: Pick<ModuleStatus, 'repositoryId' | 'fullName'> }, targetId: number): string | null {
+  if (!m.source) return null;
+  return m.source.repositoryId === targetId ? m.source.fullName : repoFullName(m, m.source);
+}
+
+/**
+ * Whether `repo` can receive the module: administered and not bound to a module, or the module's own repository
+ * after it moved to another owner (sync reports `owner-changed` until a transfer rebinds it to the new owner).
+ */
+export function canReceive(repo: Pick<Repo, 'repositoryId' | 'ownerId' | 'isAdmin' | 'registeredId'>, m: Pick<MyModule, 'source'> | undefined): boolean {
+  if (!repo.isAdmin) return false;
+  if (m?.source?.repositoryId === repo.repositoryId) return m.source.ownerId !== repo.ownerId;
+  return !repo.registeredId;
 }
 
 /** status.json's validation of the record's open request (only when it is for that very request). */

@@ -58,6 +58,8 @@ export interface Me {
 /** GET /api/repos -> ReposResponse */
 export interface Repo {
   repositoryId: number;
+  /** Current owner (a module's `source.ownerId` is the owner it was bound with). */
+  ownerId: number;
   fullName: string;
   private: boolean;
   defaultBranch: string;

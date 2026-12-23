@@ -141,8 +141,10 @@ the fork.
 **Cause:** the repository was transferred to a different owner since the module was registered.
 This is treated as an ownership change.
 
-**Fix:** request a **Transfer** in the Portal so the new owner can be confirmed. (Reported as a
-failing Check Run on the head of the tracked branch; sync is paused until the transfer is approved.)
+**Fix:** open **[Transfer](portal.md#transfer)** in the Portal and choose the module and this same
+repository. It applies immediately for the person who submitted the module; otherwise maintainers
+confirm the new owner. (Reported as a failing Check Run on the head of the tracked branch; sync is
+paused until the transfer takes effect.)
 
 ### ref-not-found
 

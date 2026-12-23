@@ -77,6 +77,7 @@ api.get('/me', async (c) => {
 
 interface RepoRow {
   repositoryId: number;
+  ownerId: number;
   fullName: string;
   private: boolean;
   defaultBranch: string;
@@ -99,7 +100,7 @@ interface RepoList {
   truncated: boolean;
 }
 
-const repoListKey = (c: Context<AppEnv>, user: UserCtx) => `repos/v2/${user.id}/${c.var.session!.sid}`;
+const repoListKey = (c: Context<AppEnv>, user: UserCtx) => `repos/v3/${user.id}/${c.var.session!.sid}`;
 
 /**
  * Repositories of the user's KernelSU Modules App installations (cached 60 s per session, sealed). Fetches at
@@ -135,7 +136,7 @@ async function listRepos(c: Context<AppEnv>, user: UserCtx): Promise<RepoList> {
       truncated = true;
       break;
     }
-    const repos = await pages<{ id: number; full_name: string; private: boolean; default_branch: string; permissions?: { admin?: boolean } }>(
+    const repos = await pages<{ id: number; owner: { id: number }; full_name: string; private: boolean; default_branch: string; permissions?: { admin?: boolean } }>(
       `/user/installations/${inst.id}/repositories`,
       (d) => d.repositories,
       100,
@@ -143,6 +144,7 @@ async function listRepos(c: Context<AppEnv>, user: UserCtx): Promise<RepoList> {
     for (const r of repos)
       rows.push({
         repositoryId: r.id,
+        ownerId: r.owner.id,
         fullName: r.full_name,
         private: r.private,
         defaultBranch: r.default_branch,

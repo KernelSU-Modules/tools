@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MODULE_ID_PATTERN as SCHEMA_PATTERN } from '@kernelsu-modules/schema';
-import { attention, canSync, groupIssues, healthTone, isPublic, moderationActions, RECORD_STATUSES, repoFullName, requestCheckOf, resubmitHref, returnedSubmission, statusKey, statusTone } from '../src/lib/status.ts';
+import { attention, canReceive, canSync, groupIssues, healthTone, isPublic, moderationActions, RECORD_STATUSES, repoFullName, requestCheckOf, resubmitHref, returnedSubmission, statusKey, statusTone, transferFrom } from '../src/lib/status.ts';
 import { idFormatError, MODULE_ID_PATTERN, suggestId } from '../src/lib/ids.ts';
 import { parseLogin, parseTelegramId, rejectNeedsText, telegramOwner } from '../src/lib/admin.ts';
 import { healthSummary, runTone, sortByHealth } from '../src/lib/dashboard.ts';
@@ -78,6 +78,24 @@ describe('status mapping', () => {
     expect(repoFullName({}, source)).toBe('x/old');
     // a pending transfer target is a different repository: keep its own name
     expect(repoFullName({ sync: status('ok') }, { repositoryId: 2, fullName: 'z/new' })).toBe('z/new');
+  });
+  it('transfer targets: unbound repositories, or the own repository after its owner changed', () => {
+    const source = { host: 'github' as const, repositoryId: 1, ownerId: 10, fullName: 'x/y', manifestPath: 'module.yaml' };
+    const repo = (repositoryId: number, ownerId: number, registeredId: string | null, isAdmin = true) => ({ repositoryId, ownerId, registeredId, isAdmin });
+    expect(canReceive(repo(2, 10, null), { source })).toBe(true);
+    expect(canReceive(repo(2, 10, null), undefined)).toBe(true);
+    expect(canReceive(repo(2, 10, 'other'), { source })).toBe(false);
+    expect(canReceive(repo(2, 10, null, false), { source })).toBe(false);
+    expect(canReceive(repo(1, 10, 'm'), { source })).toBe(false); // already bound with this owner
+    expect(canReceive(repo(1, 20, 'm'), { source })).toBe(true);
+    expect(canReceive(repo(1, 20, 'm', false), { source })).toBe(false);
+    expect(canReceive(repo(1, 20, 'm'), undefined)).toBe(false); // no module chosen yet
+  });
+  it('transfer origin: the bound name when the same repository changed owner', () => {
+    const source = { host: 'github' as const, repositoryId: 1, ownerId: 10, fullName: 'x/old', manifestPath: 'module.yaml' };
+    expect(transferFrom({ source, sync: status('stale') }, 1)).toBe('x/old');
+    expect(transferFrom({ source, sync: status('ok') }, 2)).toBe('x/y');
+    expect(transferFrom({}, 2)).toBeNull();
   });
   it('groups issues by severity preserving order', () => {
     const g = groupIssues([

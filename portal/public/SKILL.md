@@ -102,8 +102,9 @@ of someone else's project name, no policy violations. The technical checks (ZIP 
 3. For a `submit`: does the ID fit the module and not impersonate another project? Is the repository the
    real home of the project (not a re-upload of someone else's module)? Use `modules_list` /
    `module_get` to look for similar or colliding IDs.
-4. For a `transfer`: the module moves to a different repository whose admins are not the current
-   repository's admins. Make sure the new repository is a legitimate successor (same project, announced
+4. For a `transfer`: either the module moves to a repository whose admins are not the current repository's
+   admins, or its current repository now belongs to another owner and the requester is not who submitted the
+   module (the requested repository may then be the same one). Make sure the new repository or owner is a legitimate successor (same project, announced
    hand-over, fork of an abandoned project) rather than a takeover.
 5. Propose the decision to the human with your reasoning, then call the tool once they confirm.
    `expired: true` requests are closed automatically by the daily cron; leave them unless asked.

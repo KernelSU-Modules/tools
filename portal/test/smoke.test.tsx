@@ -99,6 +99,17 @@ describe('smoke: every page renders against the mock API', () => {
     expect(doc).not.toMatch(/<script/i);
     expect(doc).toContain('https://raw.githubusercontent.com/alice/toolbox/');
   });
+  it('transfer offers the own repository only after its owner changed', async () => {
+    const targets = (root: HTMLElement) => [...root.querySelectorAll('#tr-repo option')].map((o) => o.textContent);
+    const moved = mount('developer', '/transfer?id=moved.org');
+    await settle(moved);
+    expect(targets(moved)).toContain('alice-org/moved');
+    const same = mount('developer', '/transfer?id=demo.toolbox');
+    await settle(same);
+    expect(targets(same)).toContain('alice/new-home');
+    expect(targets(same)).not.toContain('alice/toolbox');
+    expect(targets(same)).not.toContain('alice-org/moved');
+  });
   it('repos page warns when the list was truncated', async () => {
     const root = mount('developer', '/repos', (s) => (s.reposTruncated = true));
     await settle(root);
