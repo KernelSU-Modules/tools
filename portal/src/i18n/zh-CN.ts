@@ -155,7 +155,7 @@ export const zhCN: Record<MessageKey, string> = {
 
   'transfer.title': '转移模块',
   'transfer.subtitle': '把模块转移到你管理的另一个仓库。',
-  'transfer.explain': '如果你同时是新旧两个仓库的管理员，转移会立即生效；否则需要维护者审核。如果当前仓库已转给其他账号或组织，则只有当初提交该模块的人转移才会立即生效。',
+  'transfer.explain': '如果你同时是新旧两个仓库的管理员，转移会立即生效；否则需要维护者审核。如果当前仓库已转给其他账号或组织，则只有当初提交该模块的人转移才会立即生效。如果当前仓库已被删除，转移由维护者审核。',
   'transfer.module': '模块',
   'transfer.target': '新仓库',
   'transfer.targetHint': '只列出你是管理员、已安装 App 且尚未绑定模块的仓库。如果模块当前的仓库已转给其他账号或组织，请先选择模块，再在此选择该仓库。',

@@ -3,6 +3,7 @@
 // every record. Time-dependent conditions (request expiry) are NOT baked in: callers filter the candidates.
 import type { RegistryRecord } from '@kernelsu-modules/schema';
 import type { Snapshot } from './data.ts';
+import { isBindingSubmitter } from './state.ts';
 
 type Maintainer = Snapshot['maintainers']['maintainers'][number];
 
@@ -24,6 +25,8 @@ export interface SnapshotIndex {
   openBySubmitter: Map<number, RegistryRecord[]>;
   /** submittedBy -> records sent back to that user for changes (reservation expiry not applied). */
   returnedBySubmitter: Map<number, RegistryRecord[]>;
+  /** submittedBy -> listed/suspended records whose current binding that user submitted (see isBindingSubmitter). */
+  boundBySubmitter: Map<number, RegistryRecord[]>;
   maintainersByGithub: Map<number, Maintainer>;
   maintainersByTelegram: Map<number, Maintainer>;
 }
@@ -47,6 +50,7 @@ export function indexOf(snap: Snapshot): SnapshotIndex {
     open: [],
     openBySubmitter: new Map(),
     returnedBySubmitter: new Map(),
+    boundBySubmitter: new Map(),
     maintainersByGithub: new Map(),
     maintainersByTelegram: new Map(),
   };
@@ -63,6 +67,8 @@ export function indexOf(snap: Snapshot): SnapshotIndex {
       ix.open.push(r);
     }
     if (r.review) ix.reviewedBySubmission.set(r.review.submissionId, r);
+    if (r.review && (r.status === 'listed' || r.status === 'suspended') && isBindingSubmitter(r, r.review.submittedBy))
+      push(ix.boundBySubmitter, r.review.submittedBy, r);
     if (r.status === 'changes-requested' && r.review) {
       if (r.review.source) {
         push(ix.byRepo, r.review.source.repositoryId, r);

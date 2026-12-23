@@ -5,7 +5,7 @@ import type { ModuleLock, ModuleStatus, OpenRequest, RegistryRecord } from '@ker
 import { createCheckOnce } from './checks.ts';
 import { checkContentAt } from './content.ts';
 import type { Logger } from './log.ts';
-import { errMsg, problemFor, type ModuleSyncDeps } from './module-sync.ts';
+import { errMsg, problemFor, transferProofOf, type ModuleSyncDeps } from './module-sync.ts';
 import { processReleases, selectFirstSync, type ReleaseOutcome } from './releases.ts';
 import { getRepo, listReleases, resolveCommit } from './repo-api.ts';
 import { AppAuthError } from '@kernelsu-modules/github';
@@ -165,8 +165,9 @@ export async function checkRequest(
       policy: d.policy,
       // Transfers: the module's high-water mark applies to the new repository (warning only).
       maxStableVersionCode: request.kind === 'transfer' ? (bound?.maxStableVersionCode ?? null) : null,
-      transferStableSha256: request.kind === 'transfer' && bound?.stable && bound.repositoryId !== source.repositoryId &&
-        bound.stable.versionCode === bound.maxStableVersionCode ? bound.stable.asset.sha256 : undefined,
+      // As on approval: another repository starts a new lock entry (freshLock), the same one keeps its entry.
+      transferStableSha256: request.kind !== 'transfer' || !bound ? undefined
+        : bound.repositoryId === source.repositoryId ? bound.transferStableSha256 : transferProofOf(bound),
       maxVersionCode: request.kind === 'transfer' ? (bound?.maxVersionCode ?? null) : null,
       locked: request.kind === 'transfer' && bound && bound.repositoryId === source.repositoryId ? [...bound.releases] : [],
       seen: {},

@@ -66,8 +66,18 @@ export function bindTimeOf(record: RegistryRecord): string | null {
   return record.review?.decision === 'approved' ? record.review.decidedAt : (record.createdAt ?? null);
 }
 
+/**
+ * sha256 of the stable ZIP at the high-water mark, which a new repository may publish again without a new versionCode.
+ * Without a stable release in the current binding (nothing published since the last transfer) the earlier proof stays valid.
+ */
+export function transferProofOf(lock: ModuleLock): string | undefined {
+  if (!lock.stable) return lock.transferStableSha256;
+  return lock.stable.versionCode === lock.maxStableVersionCode ? lock.stable.asset.sha256 : undefined;
+}
+
 /** Lock entry for a new binding. The versionCode high-water marks survive repository transfers. */
 export function freshLock(record: RegistryRecord, source: Source, prev?: ModuleLock): ModuleLock {
+  const proof = prev && transferProofOf(prev);
   return {
     id: record.id,
     repositoryId: source.repositoryId,
@@ -78,8 +88,7 @@ export function freshLock(record: RegistryRecord, source: Source, prev?: ModuleL
     prerelease: null,
     maxVersionCode: prev?.maxVersionCode ?? null,
     maxStableVersionCode: prev?.maxStableVersionCode ?? null,
-    ...(prev?.stable && prev.stable.versionCode === prev.maxStableVersionCode
-      ? { transferStableSha256: prev.stable.asset.sha256 } : {}),
+    ...(proof ? { transferStableSha256: proof } : {}),
     releases: [],
     seen: {},
     health: { status: 'error', installation: 'present', lastAttemptAt: new Date(0).toISOString(), lastSuccessAt: null, message: null },

@@ -150,6 +150,11 @@ export function applySubmit(cur: RegistryRecord | null, n: NewRequest, policy: P
   };
 }
 
+/** Whether `userId` submitted the current binding (the last approved submission / transfer). */
+export function isBindingSubmitter(rec: RegistryRecord, userId: number): boolean {
+  return rec.review?.decision === 'approved' && rec.review.submittedBy === userId;
+}
+
 /**
  * Whether a transfer by `userId` skips review. `boundRepo` is the currently bound repository as the user sees it (null:
  * no access). Its admins may move the module. Once it belongs to another owner than the one it was bound with, admin
@@ -159,7 +164,7 @@ export function applySubmit(cur: RegistryRecord | null, n: NewRequest, policy: P
 export function transferIsAuto(rec: RegistryRecord, boundRepo: { ownerId: number; isAdmin: boolean } | null, userId: number): boolean {
   if (!rec.source || !boundRepo?.isAdmin) return false;
   if (boundRepo.ownerId === rec.source.ownerId) return true;
-  return rec.review?.decision === 'approved' && rec.review.submittedBy === userId;
+  return isBindingSubmitter(rec, userId);
 }
 
 /** transfer: listed|suspended -> source swapped (auto, see transferIsAuto) or + request{transfer}. */

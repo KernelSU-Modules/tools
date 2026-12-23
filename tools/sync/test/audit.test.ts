@@ -161,6 +161,31 @@ describe('transfer requests on listed records (M3)', () => {
     expect((await readStatus(dir)).modules['demo.mod']!.request).toBeNull();
   });
 
+  it('moving back after the new repository was deleted before publishing anything keeps the stable ZIP publishable', async () => {
+    const gh = new FakeGitHub();
+    const { repo, commit } = setupRepo(gh, 'demo.mod');
+    const rel = gh.addRelease(repo, { tag: 'v5', zip: moduleZip('demo.mod', 5), commit });
+    const dir = await makeDataDir([record('demo.mod', repo)]);
+    await run(gh, dir);
+    const proof = (await readLock(dir)).modules['demo.mod']!.stable!.asset.sha256;
+
+    // Transferred to 303, which is gone before its first sync.
+    const gone = record('demo.mod', { id: 303, fullName: 'demo/gone', ownerId: 9 });
+    await writeRecord(dir, gone);
+    await run(gh, dir, {}, later(60_000));
+    expect((await readLock(dir)).modules['demo.mod']).toMatchObject({ repositoryId: 303, stable: null, maxStableVersionCode: 5, transferStableSha256: proof });
+
+    await writeRecord(dir, withRequest(gone, 'transfer', repo));
+    await run(gh, dir, {}, later(120_000));
+    expect((await readStatus(dir)).modules['demo.mod']!.request).toMatchObject({ repositoryId: repo.id, ok: true, latestTag: 'v5', issues: [] });
+
+    await writeRecord(dir, record('demo.mod', repo));
+    await run(gh, dir, {}, later(180_000));
+    const m = (await readLock(dir)).modules['demo.mod']!;
+    expect(m).toMatchObject({ repositoryId: repo.id, health: { status: 'ok' }, stable: { releaseId: rel.id, versionCode: 5 } });
+    expect(m.transferStableSha256).toBeUndefined();
+  });
+
   it('the same repository under a new owner: request validated while paused, releases of the pause picked up after approval', async () => {
     const gh = new FakeGitHub();
     const { repo, commit } = setupRepo(gh, 'demo.mod');

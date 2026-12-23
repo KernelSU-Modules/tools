@@ -154,7 +154,7 @@ export const en = {
 
   'transfer.title': 'Transfer a module',
   'transfer.subtitle': 'Move a module to another repository you administer.',
-  'transfer.explain': 'If you are an admin of both the current and the new repository the transfer is applied immediately; otherwise a maintainer reviews it. If the current repository moved to another account or organization, it is applied immediately only for the person who submitted the module.',
+  'transfer.explain': 'If you are an admin of both the current and the new repository the transfer is applied immediately; otherwise a maintainer reviews it. If the current repository moved to another account or organization, it is applied immediately only for the person who submitted the module. If the current repository was deleted, a maintainer reviews the transfer.',
   'transfer.module': 'Module',
   'transfer.target': 'New repository',
   'transfer.targetHint': 'Only repositories where you are admin, the App is installed and no module is bound yet. If the module\'s current repository moved to another account or organization, choose the module first, then select that same repository here.',

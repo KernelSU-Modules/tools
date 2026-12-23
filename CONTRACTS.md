@@ -269,6 +269,8 @@ POST /api/submissions             {repositoryId, id, note?} -> {submissionId, st
                                   validation and writes the Check Run. Releases are never reviewed (webhook -> sync -> build -> deploy).
 POST /api/transfers               {id, repositoryId, note?} -> {submissionId?, autoApproved}
 GET  /api/modules                 my modules: [{id, status, source?, request?, review?, moderation?, sync?: ModuleStatus}]
+                                  = bound to a repository I administer, my open / returned requests, and listed|suspended ones whose
+                                  current binding I submitted (approved review.submittedBy; so a deleted repository can be replaced)
                                   sync = the module's status.json entry; sync.request is null unless it matches the open request's submissionId
 GET  /api/modules/:id             same shape
 POST /api/modules/:id/sync        listed/suspended or any record with an open request; rate-limited (1 / 10 min / module, Cache API) -> dispatch

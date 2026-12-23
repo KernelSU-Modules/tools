@@ -58,6 +58,10 @@ an owner change the transfer applies immediately only for the person who submitt
 it was transferred before, who requested the last approved transfer); a transfer by any other admin,
 including one to a different repository, is reviewed by maintainers.
 
+If the current repository was deleted, do not submit the module again: its ID stays taken. The person
+who submitted the module (or requested its last approved transfer) still sees it in the Portal and can
+transfer it to another repository; maintainers review that transfer.
+
 The new repository must pass the precheck with no errors, and a transfer that needs review also
 requires a GitHub account at least one year old. The new repository must meet the same requirements (App installed, `module.yaml` with the same
 `id`, immutable releases whose `module.prop` has the same `id`). While the transfer is open, every

@@ -18,7 +18,7 @@ import {
 import { requestModuleSync } from '../domain/admin.ts';
 import { precheck } from '../domain/precheck.ts';
 import { FileTooLarge, isRepoAdmin, readRepoFile, resolveCommit, userRepo } from '../domain/repo.ts';
-import { idIsFree, requestExpired } from '../domain/state.ts';
+import { idIsFree, isBindingSubmitter, requestExpired } from '../domain/state.ts';
 import { admin } from './admin.ts';
 
 export const api = new Hono<AppEnv>();
@@ -276,16 +276,17 @@ api.get('/modules', async (c) => {
   const user = requireUser(c);
   const svc = c.var.svc;
   const [list, snap] = await Promise.all([listRepos(c, user), svc.data.snapshot()]);
-  // Index lookups (per administered repository + the user's own open requests) instead of a scan over all records.
+  // Index lookups (per administered repository + the user's own requests and bindings) instead of a scan over all records.
   const ix = indexOf(snap);
-  const found = new Set<RegistryRecord>([...(ix.openBySubmitter.get(user.id) ?? []), ...(ix.returnedBySubmitter.get(user.id) ?? [])]);
+  // The submitter of the current binding keeps seeing the module when its repository is gone, to transfer it.
+  const found = new Set<RegistryRecord>([ix.openBySubmitter, ix.returnedBySubmitter, ix.boundBySubmitter].flatMap((m) => m.get(user.id) ?? []));
   for (const row of list.rows) if (row.isAdmin) for (const r of ix.byRepo.get(row.repositoryId) ?? []) found.add(r);
   const recs = [...found].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const status = recs.length ? await svc.data.status(snap) : null;
   return c.json(recs.map((r) => moduleView(r, status!)));
 });
 
-/** The caller administers the module's repository (bound source or pending request source), or is a maintainer. */
+/** The caller administers the module's repository (bound source or pending request source), submitted its current binding, or is a maintainer. */
 async function moduleAccess(c: Context<AppEnv>, id: string) {
   const user = requireUser(c);
   const svc = c.var.svc;
@@ -295,6 +296,7 @@ async function moduleAccess(c: Context<AppEnv>, id: string) {
   if (maintainerByGithub(snap, user.id)) return { rec, snap };
   // The submitter of a submission sent back for changes (they resubmit from the module page).
   if (rec.status === 'changes-requested' && rec.review?.submittedBy === user.id) return { rec, snap };
+  if ((rec.status === 'listed' || rec.status === 'suspended') && isBindingSubmitter(rec, user.id)) return { rec, snap };
   const returned = rec.status === 'changes-requested' ? rec.review?.source?.repositoryId : undefined;
   const repoIds = [rec.source?.repositoryId, rec.request?.source.repositoryId, returned].filter((x): x is number => !!x);
   // The repository list cached by /api/modules (60 s) usually already says so: saves a GitHub request per page view.

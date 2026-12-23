@@ -583,6 +583,43 @@ describe('request replacement and transfers', () => {
     });
   });
 
+  it('the bound repository was deleted: only who submitted the binding still sees the module; their transfer needs review', async () => {
+    const { h, alice, bob } = await world1();
+    const review = {
+      submissionId: 'abcdefghij', kind: 'transfer', submittedBy: 1, submittedAt: '2026-01-01T00:00:00Z', decision: 'approved',
+      decidedBy: null, decidedVia: 'auto', decidedAt: '2026-01-01T00:00:00Z', reason: null,
+    };
+    const write = (over: Record<string, unknown>) =>
+      h.world.writeData({
+        'modules/demo.toolbox.yaml': YAML.stringify({
+          id: 'demo.toolbox', status: 'listed', review,
+          source: { host: 'github', repositoryId: 999, ownerId: 1, fullName: 'alice/gone', manifestPath: 'module.yaml' },
+          createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', ...over,
+        }),
+      });
+    await write({});
+    const c = await login(h, alice);
+    const b = await login(h, bob);
+    expect(await (await c.get('/api/modules')).json()).toEqual([expect.objectContaining({ id: 'demo.toolbox', status: 'listed' })]);
+    expect((await c.get('/api/modules/demo.toolbox')).status).toBe(200);
+    expect(await (await b.get('/api/modules')).json()).toEqual([]);
+    expect((await b.get('/api/modules/demo.toolbox')).status).toBe(403);
+
+    const body = (await (await c.post('/api/transfers', { id: 'demo.toolbox', repositoryId: 501 })).json()) as any;
+    expect(body.autoApproved).toBe(false);
+    const m = await login(h, h.world.users.get(MAINTAINER.id)!);
+    expect((await m.post(`/api/admin/requests/${body.submissionId}/approve`)).status).toBe(200);
+    expect(h.world.record('demo.toolbox').source).toMatchObject({ repositoryId: 501, ownerId: 1 });
+
+    // A rejected request does not make its author the submitter of the binding; archived modules cannot move.
+    for (const over of [{ review: { ...review, decision: 'rejected', reasonCode: 'other', reason: 'no' } }, { status: 'archived' }]) {
+      await write(over);
+      h.world.now += 61_000;
+      expect(await (await c.get('/api/modules')).json()).toEqual([]);
+      expect((await c.get('/api/modules/demo.toolbox')).status).toBe(403);
+    }
+  });
+
   it('transfer: admin of new repo only needs review; approve swaps the source', async () => {
     const { h, bob } = await world1();
     await listed(h, 'demo.toolbox', 501, 'alice/demo', 1);
